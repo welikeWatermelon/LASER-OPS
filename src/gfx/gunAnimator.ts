@@ -44,7 +44,11 @@ export class GunAnimator {
    * @param durationsMs 클립 길이 (GLB에서 읽음, ms). 없는 클립은 Idle로 대신한다
    * @param firedAt 만들 때 이미 있던 마지막 발사 시각. 모델이 늦게 읽혀도 예전 발사로 Fire를 틀지 않게
    */
-  constructor(private readonly durationsMs: Partial<Record<GunClip, number>>, now = 0, firedAt: number | null = null) {
+  constructor(
+    private readonly durationsMs: Partial<Record<GunClip, number>>,
+    now = 0,
+    firedAt: number | null = null,
+  ) {
     this.cmd = { clip: 'Idle', startedAt: now, timeScale: 1, loop: true, aimHold: false, key: 0 };
     this.seenFiredAt = firedAt;
   }

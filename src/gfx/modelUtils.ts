@@ -22,3 +22,51 @@ export function aimOffsetOf(scene: THREE.Object3D, aimIn: THREE.AnimationClip | 
   tops.forEach((o, i) => o.position.copy(rest[i]));
   return offset;
 }
+
+/** 모델을 판정 구(지름 2r)에 맞추는 값: 가장 긴 변 = 1, 가운데 = 원점 (r을 곱해서 쓴다) */
+export type ModelFit = { scale: number; offset: THREE.Vector3 };
+
+export function fitOf(scene: THREE.Object3D): ModelFit {
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = 1 / Math.max(1e-3, size.x, size.y, size.z);
+  return { scale, offset: box.getCenter(new THREE.Vector3()).multiplyScalar(-scale) };
+}
+
+/**
+ * 모델을 세계(위 +z)에 세우는 껍데기를 만든다: 바깥(위치·방향, 매 프레임 바꿈) → 세우기(+90° X) → 크기·가운데 → 모델.
+ * glTF 모델은 위 +Y, 앞 -Z라서 세운 뒤 앞은 세계 +y가 된다 (enemyRig.yawToFace 참고)
+ */
+export function mountModel(object: THREE.Object3D, fit: ModelFit, radius: number): THREE.Group {
+  const outer = new THREE.Group();
+  // 방향(z) 다음에 자기 기준으로 기울게 (잔해가 적이 있는 방향과 상관없이 뒤로 넘어가게)
+  outer.rotation.order = 'ZXY';
+  const upright = new THREE.Group();
+  upright.rotation.x = Math.PI / 2;
+  const sized = new THREE.Group();
+  sized.scale.setScalar(fit.scale * radius * 2);
+  sized.position.copy(fit.offset).multiplyScalar(radius * 2);
+  sized.add(object);
+  upright.add(sized);
+  outer.add(upright);
+  return outer;
+}
+
+/** 가로 시야각 → three 카메라의 세로 시야각 (도) */
+export function verticalFovDeg(hfovDeg: number, width: number, height: number) {
+  const h = (hfovDeg * Math.PI) / 180;
+  return (2 * Math.atan(Math.tan(h / 2) * (height / Math.max(1, width))) * 180) / Math.PI;
+}
+
+/**
+ * 적 세계 카메라를 2D 표시(lookSpace.project)와 똑같이 맞춘다: 원점에서 forward를 보고, 위는 세계 +z,
+ * 가로 시야각 hfov. 그래야 3D 적과 HP 막대·조준 꺾쇠·조준점이 같은 자리에 온다
+ */
+export function aimWorldCamera(cam: THREE.PerspectiveCamera, forward: readonly [number, number, number], hfovDeg: number, width: number, height: number) {
+  cam.up.set(0, 0, 1);
+  cam.fov = verticalFovDeg(hfovDeg, width, height);
+  cam.aspect = width / Math.max(1, height);
+  cam.position.set(0, 0, 0);
+  cam.lookAt(forward[0], forward[1], forward[2]);
+  cam.updateProjectionMatrix();
+}
