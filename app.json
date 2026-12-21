@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "LASER OPS",
+    "slug": "laser-ops",
+    "version": "1.0.0",
+    "platforms": ["ios", "android"],
+    "orientation": "landscape",
+    "icon": "./assets/images/icon.png",
+    "scheme": "laserops",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.welikewatermelon.laserops"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#000000",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76
+        }
+      ],
+      [
+        "@reactvision/react-viro",
+        {
+          "telemetry": false,
+          "ios": {
+            "cameraUsagePermission": "주변 공간을 비춰 AR 전장을 만들기 위해 카메라를 사용해요.",
+            "microphoneUsagePermission": "플레이 영상을 소리와 함께 녹화할 때 마이크를 사용해요.",
+            "photosPermission": "AR 화면에 쓸 사진을 불러올 때 사진 보관함을 사용해요.",
+            "savePhotosPermission": "플레이 영상과 사진을 저장할 때 사진 보관함을 사용해요."
+          },
+          "android": {
+            "xRMode": "AR"
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

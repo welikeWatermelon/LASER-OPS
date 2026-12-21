@@ -17,6 +17,8 @@ node_modules/
 dist/
 web-build/
 expo-env.d.ts
+.metro-health-check*
+*.tsbuildinfo
 ios/
 android/
 *.jks
