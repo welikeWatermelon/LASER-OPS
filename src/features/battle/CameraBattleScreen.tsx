@@ -15,19 +15,20 @@ import { storyQueue } from '@/features/story/storyServices';
 import { Brackets, RecBadge } from '@/features/ui/Hud';
 import { colors, common, fonts } from '@/features/ui/theme';
 import { isWithinHitCone } from '@/game/aim';
-import { BattleDirector, type BattleEnemy, ENEMY_BEHAVIOR } from '@/game/battleDirector';
-import type { GameConfig } from '@/game/gameConfig';
+import { BattleDirector, type BattleEnemy } from '@/game/battleDirector';
+import { type GameConfig, stageEnemyNames } from '@/game/gameConfig';
 import { GameCore } from '@/game/gameCore';
 import { LocalHitAuthority } from '@/game/hitAuthority';
 import { headingOf, project } from '@/game/lookSpace';
 import { StoryRun } from '@/game/storyRun';
 import { PLAYER_MAX_HP, type StageDef } from '@/game/storyStages';
-import { COMBO_WINDOW_MS, comboBonusPercent, pickRankingEnemy, TimeAttackRun } from '@/game/timeAttack';
+import { COMBO_WINDOW_MS, comboBonusPercent, pickRankingEnemy, RANKING_SEASON_MIN_CONFIG_VERSION, TimeAttackRun } from '@/game/timeAttack';
 import type { Vec3 } from '@/game/types';
 import type { RankingRunAnswer } from '@/net/rankingClient';
 import type { StoryResultAnswer } from '@/net/storyClient';
 
 import { BattleResult, type BattleSummary } from './BattleResult';
+import { EnemyShape } from './EnemyShape';
 import { type SubmitOutcome, submitThroughQueue } from './submitResult';
 import { useLook } from './useLook';
 
@@ -240,6 +241,11 @@ function BattleSession({
           <Brackets size={14} />
           <Text style={styles.code}>{stage ? `STORY // ${stage.code}` : 'RANKING // TIME ATTACK'}</Text>
           <Text style={common.heading}>{stage ? stage.name : '60초 타임어택'}</Text>
+          {stage?.briefing ? <Text style={styles.briefingText}>{`" ${stage.briefing} "`}</Text> : null}
+          {stage && <Text style={styles.enemyList}>{`출현: ${stageEnemyNames(stage, config)}`}</Text>}
+          {!stage && config.version < RANKING_SEASON_MIN_CONFIG_VERSION && (
+            <Text style={styles.seasonWarn}>{`최신 게임 설정(v${RANKING_SEASON_MIN_CONFIG_VERSION} 이상)을 못 받아서, 이번 판은 연습으로만 할 수 있어요 (랭킹에 오르지 않아요)`}</Text>
+          )}
           <Text style={styles.warnTitle}>⚠ 주변을 먼저 확인하세요</Text>
           <Text style={common.body}>계단·차도·물가나 사람이 많은 곳에서는 하지 마세요. 화면만 보고 걷지 말고, 제자리에서 몸을 돌려 조준해요.</Text>
           <Text style={common.body}>
@@ -341,6 +347,7 @@ function BattleHud({
   const f = forward.current;
   const current = run.current;
   const timeAttack = run instanceof TimeAttackRun ? run : null;
+  const bossEnemy = director.visibleEnemies.find((e) => e.behavior.role === 'BOSS');
   const story = run instanceof StoryRun ? run : null;
   const waveIntro = story !== null && now < run.waveReadyAt();
   const totalWaves = run instanceof StoryRun ? stage!.waves.length : null;
@@ -390,6 +397,23 @@ function BattleHud({
           now={now}
         />
       ))}
+
+      {/* 보스 HP (화면 위 가운데) */}
+      {bossEnemy && (
+        <View
+          pointerEvents="none"
+          style={[styles.bossBar, { top: insets.top + 10 }]}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`${bossEnemy.name} HP`}
+          accessibilityValue={{ min: 0, max: bossEnemy.maxHp, now: director.hpOf(bossEnemy) }}
+        >
+          <Text style={styles.hudCode}>{bossEnemy.name}</Text>
+          <View style={styles.bossTrack}>
+            <View style={[styles.bossFill, { width: `${(director.hpOf(bossEnemy) / bossEnemy.maxHp) * 100}%` }]} />
+          </View>
+        </View>
+      )}
 
       {/* 피격: 화면 가장자리가 붉게 */}
       {now < hurtUntil.current && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.hurt]} />}
@@ -552,8 +576,9 @@ function EnemyMarker({
   now: number;
 }) {
   const p = project(position, forward, width, height, HFOV_DEG);
-  const attacking = enemy.distance <= ENEMY_BEHAVIOR.stopDistanceM;
-  const charging = attacking && enemy.nextAttackAt !== null && enemy.nextAttackAt - now < 700;
+  const { role, stopDistanceM, attackWarnMs } = enemy.behavior;
+  const attacking = enemy.distance <= stopDistanceM;
+  const charging = attacking && enemy.nextAttackAt !== null && enemy.nextAttackAt - now < attackWarnMs;
 
   if (!p.onScreen) {
     // 화면 밖: 가장자리에 방향 화살표
@@ -578,9 +603,29 @@ function EnemyMarker({
     );
   }
 
-  const size = Math.max(28, Math.min(220, enemy.radius * 2 * p.pxPerMeter));
+  const size = Math.max(28, Math.min(role === 'BOSS' ? 320 : 220, enemy.radius * 2 * p.pxPerMeter));
   const ring = charging ? colors.danger : targeted ? colors.danger : colors.text;
+  // 저격 드론이 쏘기 직전: 적에서 화면 가운데(나)로 빨간 조준선
+  const aimLine =
+    role === 'RANGED' && charging
+      ? (() => {
+          const dx = width / 2 - p.x;
+          const dy = height / 2 - p.y;
+          const len = Math.hypot(dx, dy);
+          return (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.aimLine,
+                { left: (p.x + width / 2) / 2 - len / 2, top: (p.y + height / 2) / 2 - 1, width: len, transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }] },
+              ]}
+            />
+          );
+        })()
+      : null;
   return (
+    <>
+    {aimLine}
     <View
       pointerEvents="none"
       style={[
@@ -596,24 +641,11 @@ function EnemyMarker({
       <View style={[styles.hpMini, { top: -12, width: size }]}>
         <View style={[styles.hpMiniFill, { width: `${(hp / enemy.maxHp) * 100}%` }]} />
       </View>
-      <View style={[styles.drone, { borderRadius: size / 2, borderColor: ring }, charging && styles.droneCharging]}>
-        <View
-          style={[
-            styles.droneCore,
-            {
-              width: size * 0.32,
-              height: size * 0.32,
-              borderRadius: size * 0.16,
-            },
-            charging && { backgroundColor: colors.danger },
-          ]}
-        />
-      </View>
-      {/* 날개 4개 */}
-      <View style={[styles.rotor, { left: -size * 0.18, top: size * 0.42, width: size * 0.3 }]} />
-      <View style={[styles.rotor, { right: -size * 0.18, top: size * 0.42, width: size * 0.3 }]} />
+      <EnemyShape role={role} size={size} color={ring} charging={charging} />
+      {charging && <Text style={[styles.warnMark, { top: -30 }]}>!</Text>}
       <Text style={[styles.enemyLabel, { top: size + 4 }]} numberOfLines={1}>{`${enemy.name} ${enemy.distance.toFixed(1)}m`}</Text>
     </View>
+    </>
   );
 }
 
@@ -698,6 +730,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 3,
   },
+  briefingText: { color: colors.text, fontSize: 15, lineHeight: 22, fontStyle: 'italic' },
+  enemyList: { color: colors.muted, fontFamily: fonts.mono, fontSize: 12 },
+  seasonWarn: { color: colors.warn, fontSize: 13 },
   warnTitle: {
     color: colors.warn,
     fontSize: 15,
@@ -851,30 +886,17 @@ const styles = StyleSheet.create({
   },
   arrowGlyph: { color: colors.warn, fontSize: 22 },
   enemy: { position: 'absolute', alignItems: 'center' },
+  aimLine: { position: 'absolute', height: 2, backgroundColor: 'rgba(255, 75, 75, 0.75)' },
+  warnMark: { position: 'absolute', color: colors.danger, fontFamily: fonts.mono, fontSize: 22, fontWeight: '900' },
+  bossBar: { position: 'absolute', alignSelf: 'center', alignItems: 'center', gap: 4 },
+  bossTrack: { width: 280, maxWidth: '40%', height: 8, borderWidth: 1, borderColor: colors.warn, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
+  bossFill: { height: '100%', backgroundColor: colors.warn },
   hpMini: {
     position: 'absolute',
     height: 4,
     backgroundColor: 'rgba(2, 8, 3, 0.7)',
   },
   hpMiniFill: { height: '100%', backgroundColor: colors.danger },
-  drone: {
-    flex: 1,
-    alignSelf: 'stretch',
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(212, 255, 224, 0.12)',
-    shadowColor: colors.accent,
-    shadowOpacity: 0.9,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  droneCharging: {
-    backgroundColor: 'rgba(255, 75, 75, 0.25)',
-    shadowColor: colors.danger,
-  },
-  droneCore: { backgroundColor: colors.text },
-  rotor: { position: 'absolute', height: 3, backgroundColor: colors.text },
   enemyLabel: {
     position: 'absolute',
     color: colors.text,

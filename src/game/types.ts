@@ -1,3 +1,5 @@
+import type { EnemyRole } from './enemyBehavior';
+
 export type Vec3 = readonly [x: number, y: number, z: number];
 
 export type CameraPose = {
@@ -37,4 +39,11 @@ export type EnemyStats = {
   points?: number;
   /** 랭킹 타임어택에 나오는 비율 (없으면 1, 0이면 안 나옴) */
   rankingWeight?: number;
+  /** 적 행동 (game-config.md). 없으면 enemyBehavior.ts의 기본값 */
+  role?: EnemyRole;
+  speedMps?: number;
+  stopDistanceM?: number;
+  attackEveryMs?: number;
+  attackDamage?: number;
+  attackWarnMs?: number;
 };

@@ -1,4 +1,5 @@
 import { parseStages, type StageDef } from './storyStages';
+import { DEFAULT_ENEMY_BEHAVIOR, ENEMY_ROLES, type EnemyRole } from './enemyBehavior';
 import type { EnemyStats, WeaponStats } from './types';
 
 /**
@@ -29,6 +30,7 @@ const isPositiveNumber = (value: unknown): value is number =>
 /** 결과 제출(랭킹·스토리)과 FIRE가 이 모양만 받는다 (game-config.md 값 규칙) */
 const WEAPON_CODE = /^[A-Z0-9_]{1,32}$/;
 const MAX_POINTS = 100_000;
+const isIntIn = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 function parseWeapon(raw: unknown): WeaponStats | null {
   if (!isRecord(raw)) return null;
@@ -56,8 +58,35 @@ function parseEnemy(raw: unknown): EnemyStats | null {
     enemy.points = points;
   }
   if (rankingWeight !== undefined) {
-    if (typeof rankingWeight !== 'number' || !Number.isInteger(rankingWeight) || rankingWeight < 0 || rankingWeight > 100) return null;
+    if (!isIntIn(rankingWeight, 0, 100)) return null;
     enemy.rankingWeight = rankingWeight;
+  }
+  // 행동 값: 선택 필드는 빼기만 할 수 있고 null은 규칙 위반 (서버 GameConfigValidator와 같은 범위).
+  // 정수 칸의 3000.0은 JSON.parse 뒤 3000과 구분할 수 없어 앱은 통과시키지만, 서버가 그런 버전을 내려주지 않는다
+  const { role, speedMps, stopDistanceM, attackEveryMs, attackDamage, attackWarnMs } = raw;
+  if (role !== undefined) {
+    if (!ENEMY_ROLES.includes(role as EnemyRole)) return null;
+    enemy.role = role as EnemyRole;
+  }
+  if (speedMps !== undefined) {
+    if (typeof speedMps !== 'number' || !(speedMps > 0 && speedMps <= 5)) return null;
+    enemy.speedMps = speedMps;
+  }
+  if (stopDistanceM !== undefined) {
+    if (typeof stopDistanceM !== 'number' || !(stopDistanceM >= 0.5 && stopDistanceM <= 5)) return null;
+    enemy.stopDistanceM = stopDistanceM;
+  }
+  if (attackEveryMs !== undefined) {
+    if (!isIntIn(attackEveryMs, 500, 60_000)) return null;
+    enemy.attackEveryMs = attackEveryMs;
+  }
+  if (attackDamage !== undefined) {
+    if (!isIntIn(attackDamage, 0, 100)) return null;
+    enemy.attackDamage = attackDamage;
+  }
+  if (attackWarnMs !== undefined) {
+    if (!isIntIn(attackWarnMs, 0, enemy.attackEveryMs ?? DEFAULT_ENEMY_BEHAVIOR.attackEveryMs)) return null;
+    enemy.attackWarnMs = attackWarnMs;
   }
   return enemy;
 }
@@ -93,4 +122,10 @@ export function parseGameConfig(raw: unknown, minVersion = 0): GameConfig | null
   const stages = parseStages(raw.stages, new Set(enemies.map((e) => e.code)));
   if (!stages) return null;
   return { version, weapons, enemies, stages };
+}
+
+/** 스테이지에 나오는 적 이름 (처음 나오는 순서, 중복 없이) */
+export function stageEnemyNames(stage: StageDef, config: GameConfig): string {
+  const codes = [...new Set(stage.waves.flatMap((w) => w.enemies.map((e) => e.code)))];
+  return codes.map((code) => config.enemies.find((e) => e.code === code)?.name ?? code).join(' · ');
 }

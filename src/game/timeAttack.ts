@@ -16,6 +16,11 @@ export const COMBO_MAX_STEPS = 10;
 export const STUN_MS = 1_000;
 /** 경직이 풀린 뒤 이 시간 동안은 다시 경직되지 않는다 (여러 마리에게 번갈아 맞아 계속 묶이는 것 방지) */
 export const STUN_GRACE_MS = 500;
+/**
+ * 이 설정 버전부터 랭킹에 오른다 (서버 TimeAttack.SEASON_MIN_CONFIG_VERSION, ranking.md "점수 비교 가능성과 시즌").
+ * 더 낮은 설정(앱 내장 기본값 0 포함)으로 한 판도 서버에 내지만 순위에는 안 나온다
+ */
+export const RANKING_SEASON_MIN_CONFIG_VERSION = 3;
 /** 적에 points가 없을 때 (game-config.md) */
 export const DEFAULT_POINTS = 100;
 
