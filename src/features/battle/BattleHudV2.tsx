@@ -4,7 +4,7 @@ import { AccessibilityInfo, Alert, Pressable, StyleSheet, useWindowDimensions, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type HudTheme, useHudTheme } from '@/features/ui/hudTheme';
-import { GunViewmodel } from '@/gfx/GunViewmodel';
+import { Battle3D, type Gfx3DStatus } from '@/gfx/Battle3D';
 import { isWithinHitCone } from '@/game/aim';
 import type { BattleDirector, BattleEnemy, BattleEvent } from '@/game/battleDirector';
 import type { GameCore } from '@/game/gameCore';
@@ -84,6 +84,8 @@ export function BattleHudV2({
   const { core, director, run } = game;
   const [, setFrame] = useState(0);
   const [aiming, setAiming] = useState(false);
+  // 3D(적·총)를 다 읽기 전이나 실패하면 2D로 그린다
+  const [gfx3d, setGfx3d] = useState<Gfx3DStatus>('loading');
   const firing = useRef(false);
   const ended = useRef(false);
   const lastRenderAt = useRef(0);
@@ -131,7 +133,16 @@ export function BattleHudV2({
             const gained = run.current.score - prevScore.current;
             prevScore.current = run.current.score;
             // 점수는 데미지 숫자 아래에서 조금 더 오래 (겹치지 않게)
-            if (gained > 0) f.floaters.push({ id: f.nextFloaterId++, position: event.position, text: `+${gained}`, color: 'accent', startedAt: now, durationMs: FEEDBACK.floatMs + 250, dy: 26 });
+            if (gained > 0)
+              f.floaters.push({
+                id: f.nextFloaterId++,
+                position: event.position,
+                text: `+${gained}`,
+                color: 'accent',
+                startedAt: now,
+                durationMs: FEEDBACK.floatMs + 250,
+                dy: 26,
+              });
           }
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         } else {
@@ -156,7 +167,6 @@ export function BattleHudV2({
       }
     });
   }, [director, run, clock]);
-
 
   // 매 프레임: 시간 흐르기 → 누르고 있으면 발사 → (30Hz로) 다시 그리기
   useEffect(() => {
@@ -274,6 +284,18 @@ export function BattleHudV2({
 
   return (
     <View style={StyleSheet.absoluteFill} {...dragHandlers}>
+      {/* 3D: 적 5종·파괴 연출·1인칭 총 (expo-gl). 2D 표시(HP 막대·조준 테두리)는 이 위에 */}
+      <Battle3D
+        core={core}
+        director={director}
+        clock={clock}
+        forward={forward}
+        hfovDeg={hfov}
+        aiming={aiming}
+        onStatus={setGfx3d}
+        onFps={__DEV__ ? (v) => (fx.current.fps = v) : undefined}
+      />
+
       {/* 적 */}
       {director.visibleEnemies.map((enemy) => (
         <EnemyMarkerV2
@@ -289,6 +311,7 @@ export function BattleHudV2({
           targeted={locked && lockedEnemy?.id === enemy.id}
           showHp={now - (fxNow.enemyHitAt.get(enemy.id) ?? -Infinity) < FEEDBACK.enemyHpShowMs}
           now={now}
+          shape3d={gfx3d === 'ready'}
         />
       ))}
 
@@ -301,7 +324,11 @@ export function BattleHudV2({
         if (!p.onScreen) return null;
         const t = (now - x.startedAt) / x.durationMs;
         return (
-          <View key={x.id} pointerEvents="none" style={[styles.abs, { left: p.x + 18, top: p.y - 30 + x.dy - t * 22, opacity: Math.max(0, 1 - Math.max(0, t - 0.6) / 0.4) }]}>
+          <View
+            key={x.id}
+            pointerEvents="none"
+            style={[styles.abs, { left: p.x + 18, top: p.y - 30 + x.dy - t * 22, opacity: Math.max(0, 1 - Math.max(0, t - 0.6) / 0.4) }]}
+          >
             <HudText theme={theme} size={x.color === 'accent' ? 20 : 22} color={x.color === 'accent' ? theme.accent : theme.text}>
               {x.text}
             </HudText>
@@ -310,7 +337,9 @@ export function BattleHudV2({
       })}
 
       {/* 피격: 붉은 가장자리 + 조준점 둘레 방향 호 */}
-      {(hurt || stunned) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 26, borderColor: theme.hurtEdge, backgroundColor: 'rgba(60, 0, 0, 0.12)' }]} />}
+      {(hurt || stunned) && (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 26, borderColor: theme.hurtEdge, backgroundColor: 'rgba(60, 0, 0, 0.12)' }]} />
+      )}
       {hurt && (
         <View pointerEvents="none" style={[styles.abs, { left: cx - 120, top: cy - 120 }]}>
           <HurtArc theme={theme} angle={hurtAngle} />
@@ -344,29 +373,29 @@ export function BattleHudV2({
       {/* 카운트다운 (랭킹)·웨이브 안내 (스토리) */}
       {timeAttack && timeAttack.current.status === 'COUNTDOWN' && (
         <View pointerEvents="none" style={[styles.abs, styles.center, { left: 0, right: 0, top: height * 0.18 }]}>
-          <HudText theme={theme} size={96}>{Math.max(1, Math.ceil((timeAttack.playStartsAt - now) / 1000))}</HudText>
+          <HudText theme={theme} size={96}>
+            {Math.max(1, Math.ceil((timeAttack.playStartsAt - now) / 1000))}
+          </HudText>
           <HudText theme={theme} size={16} weight="semibold">{`${TIME_LIMIT_MS / 1000}초 동안 최대한 많이 잡으세요 · 연속 처치 콤보`}</HudText>
         </View>
       )}
       {story && waveIntro && current.status === 'PLAYING' && (
         <View pointerEvents="none" style={[styles.abs, styles.center, { left: 0, right: 0, top: height * 0.2 }]}>
           <HudText theme={theme} size={40} style={{ letterSpacing: 4 }}>{`WAVE ${waveNo}${totalWaves ? ` / ${totalWaves}` : ''}`}</HudText>
-          <HudText theme={theme} size={16} weight="semibold">{`적 ${story.waveEnemies().reduce((n, e) => n + e.count, 0)}기 접근 중 · ${Math.ceil((run.waveReadyAt() - now) / 1000)}`}</HudText>
+          <HudText
+            theme={theme}
+            size={16}
+            weight="semibold"
+          >{`적 ${story.waveEnemies().reduce((n, e) => n + e.count, 0)}기 접근 중 · ${Math.ceil((run.waveReadyAt() - now) / 1000)}`}</HudText>
         </View>
       )}
 
-      {/* 1인칭 총: 3D 뷰모델 (expo-gl). 못 그리면 2D 총 */}
-      <GunViewmodel
-        core={core}
-        clock={clock}
-        aiming={aiming}
-        onFps={__DEV__ ? (v) => (fxNow.fps = v) : undefined}
-        fallback={
-          <View pointerEvents="none" style={[styles.abs, { left: cx - 100, bottom: -10 }]}>
-            <GunSilhouette theme={theme} pose={gunPose} flash={now < fxNow.muzzleUntil} />
-          </View>
-        }
-      />
+      {/* 1인칭 총: 3D가 준비되기 전·실패하면 2D 총 */}
+      {gfx3d !== 'ready' && (
+        <View testID="gun-2d" pointerEvents="none" style={[styles.abs, { left: cx - 100, bottom: -10 }]}>
+          <GunSilhouette theme={theme} pose={gunPose} flash={now < fxNow.muzzleUntil} />
+        </View>
+      )}
       {__DEV__ && fxNow.fps > 0 && (
         <View pointerEvents="none" style={[styles.abs, { left, bottom: 4 }]}>
           <HudText theme={theme} size={11} weight="semibold">{`GL ${fxNow.fps}fps`}</HudText>
@@ -386,8 +415,18 @@ export function BattleHudV2({
 
       {/* 위 가운데: 남은 시간(랭킹) / 스테이지·보스 HP(스토리) / 조준당함 띠 */}
       {timeAttack && (
-        <View pointerEvents="none" style={[styles.abs, styles.center, { left: cx - 80, width: 160, top: 6 }]} accessible accessibilityLabel={`남은 시간 ${Math.ceil(remainingMs / 1000)}초`}>
-          <HudText theme={theme} size={38} color={remainingMs <= 10_000 && timeAttack.current.status === 'PLAYING' ? theme.danger : theme.text} style={{ letterSpacing: 1, lineHeight: 40 }}>
+        <View
+          pointerEvents="none"
+          style={[styles.abs, styles.center, { left: cx - 80, width: 160, top: 6 }]}
+          accessible
+          accessibilityLabel={`남은 시간 ${Math.ceil(remainingMs / 1000)}초`}
+        >
+          <HudText
+            theme={theme}
+            size={38}
+            color={remainingMs <= 10_000 && timeAttack.current.status === 'PLAYING' ? theme.danger : theme.text}
+            style={{ letterSpacing: 1, lineHeight: 40 }}
+          >
             {remainingText}
           </HudText>
           <Bar theme={theme} width={160} height={3} ratio={remainingMs / TIME_LIMIT_MS} color={theme.text} />
@@ -399,8 +438,20 @@ export function BattleHudV2({
             {bossEnemy ? `${stage!.code} · ${bossEnemy.name}` : `${stage!.code} · WAVE ${waveNo}/${totalWaves} · 남은 적 ${story.current.remainingInWave}`}
           </HudText>
           {bossEnemy && (
-            <View accessible accessibilityRole="progressbar" accessibilityLabel={`${bossEnemy.name} HP`} accessibilityValue={{ min: 0, max: bossEnemy.maxHp, now: director.hpOf(bossEnemy) }}>
-              <Bar theme={theme} width={Math.min(340, width * 0.4)} height={7} ratio={director.hpOf(bossEnemy) / bossEnemy.maxHp} color={theme.danger} border="rgba(255,255,255,0.8)" />
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={`${bossEnemy.name} HP`}
+              accessibilityValue={{ min: 0, max: bossEnemy.maxHp, now: director.hpOf(bossEnemy) }}
+            >
+              <Bar
+                theme={theme}
+                width={Math.min(340, width * 0.4)}
+                height={7}
+                ratio={director.hpOf(bossEnemy) / bossEnemy.maxHp}
+                color={theme.danger}
+                border="rgba(255,255,255,0.8)"
+              />
             </View>
           )}
         </View>
@@ -414,7 +465,9 @@ export function BattleHudV2({
       {/* 위 오른쪽: 점수·콤보 (랭킹) */}
       {timeAttack && (
         <View pointerEvents="none" style={[styles.abs, { right, top: 10, alignItems: 'flex-end', gap: 2 }]}>
-          <HudText theme={theme} size={28} style={{ lineHeight: 30 }}>{timeAttack.current.score.toLocaleString()}</HudText>
+          <HudText theme={theme} size={28} style={{ lineHeight: 30 }}>
+            {timeAttack.current.score.toLocaleString()}
+          </HudText>
           <HudText theme={theme} size={15} weight="semibold" color={theme.accent}>
             {timeAttack.current.combo >= 2 ? `COMBO ×${(1 + comboBonusPercent(timeAttack.current.combo) / 100).toFixed(1)}` : `처치 ${current.kills}`}
           </HudText>
@@ -439,7 +492,12 @@ export function BattleHudV2({
       )}
 
       {/* 오른쪽: 탄약 (숫자 + 칸 + 무기 이름) */}
-      <View pointerEvents="none" style={[styles.abs, { right, top: 68, alignItems: 'flex-end', gap: 3 }]} accessible accessibilityLabel={`탄약 ${ammo} / ${weapon.magazineSize}`}>
+      <View
+        pointerEvents="none"
+        style={[styles.abs, { right, top: 68, alignItems: 'flex-end', gap: 3 }]}
+        accessible
+        accessibilityLabel={`탄약 ${ammo} / ${weapon.magazineSize}`}
+      >
         <HudText theme={theme} size={26} color={ammoColor} style={{ lineHeight: 28 }}>
           {`${ammo}`}
           <HudText theme={{ ...theme, panel: null }} size={14} weight="semibold">{` / ${weapon.magazineSize}`}</HudText>
@@ -460,9 +518,26 @@ export function BattleHudV2({
         accessibilityLabel="정조준"
         accessibilityState={{ selected: aiming }}
         onPress={() => setAiming((a) => !a)}
-        style={[styles.abs, styles.circle, { left: left + 34, bottom: bottom + 85, width: 72, height: 72, borderRadius: 36, borderColor: theme.buttonBorder, backgroundColor: aiming ? theme.buttonActiveBg : theme.buttonBg }]}
+        style={[
+          styles.abs,
+          styles.circle,
+          {
+            left: left + 34,
+            bottom: bottom + 85,
+            width: 72,
+            height: 72,
+            borderRadius: 36,
+            borderColor: theme.buttonBorder,
+            backgroundColor: aiming ? theme.buttonActiveBg : theme.buttonBg,
+          },
+        ]}
       >
-        <HudText theme={aiming ? { ...theme, textShadow: {}, panel: null } : theme} size={16} color={aiming ? theme.buttonActiveText : theme.text} style={{ letterSpacing: 1 }}>
+        <HudText
+          theme={aiming ? { ...theme, textShadow: {}, panel: null } : theme}
+          size={16}
+          color={aiming ? theme.buttonActiveText : theme.text}
+          style={{ letterSpacing: 1 }}
+        >
           AIM
         </HudText>
       </Pressable>
@@ -496,7 +571,12 @@ export function BattleHudV2({
         ]}
       >
         {({ pressed }) => (
-          <HudText theme={pressed && !fireDisabled ? { ...theme, textShadow: {}, panel: null } : theme} size={18} color={pressed && !fireDisabled ? theme.buttonActiveText : theme.text} style={{ letterSpacing: 1 }}>
+          <HudText
+            theme={pressed && !fireDisabled ? { ...theme, textShadow: {}, panel: null } : theme}
+            size={18}
+            color={pressed && !fireDisabled ? theme.buttonActiveText : theme.text}
+            style={{ letterSpacing: 1 }}
+          >
             {reloading ? '장전 중' : stunned ? '경직' : 'FIRE'}
           </HudText>
         )}
@@ -509,7 +589,20 @@ export function BattleHudV2({
         accessibilityState={{ disabled: !canReload }}
         disabled={!canReload}
         onPress={() => core.reload(clock())}
-        style={[styles.abs, styles.circle, { right: right + 134, bottom: bottom + 37, width: 52, height: 52, borderRadius: 26, borderColor: lowAmmo ? theme.accent : theme.buttonBorder, backgroundColor: theme.buttonBg, opacity: canReload || reloading ? 1 : 0.6 }]}
+        style={[
+          styles.abs,
+          styles.circle,
+          {
+            right: right + 134,
+            bottom: bottom + 37,
+            width: 52,
+            height: 52,
+            borderRadius: 26,
+            borderColor: lowAmmo ? theme.accent : theme.buttonBorder,
+            backgroundColor: theme.buttonBg,
+            opacity: canReload || reloading ? 1 : 0.6,
+          },
+        ]}
       >
         {reloading && <ProgressRing size={52} progress={reloadProgress} color={theme.text} />}
         <ReloadIcon color={lowAmmo ? theme.accent : theme.text} />
@@ -531,6 +624,7 @@ function EnemyMarkerV2({
   targeted,
   showHp,
   now,
+  shape3d,
 }: {
   theme: HudTheme;
   enemy: BattleEnemy;
@@ -543,6 +637,8 @@ function EnemyMarkerV2({
   targeted: boolean;
   showHp: boolean;
   now: number;
+  /** 3D 모델이 그려지는 중이면 2D 모양 대신 조준·공격 직전 테두리만 */
+  shape3d: boolean;
 }) {
   const p = project(position, forward, width, height, hfov);
   const { role, stopDistanceM, attackWarnMs } = enemy.behavior;
@@ -570,7 +666,25 @@ function EnemyMarkerV2({
           <Bar theme={theme} width={64} height={4} ratio={hp / enemy.maxHp} color={theme.text} />
         </View>
       )}
-      <EnemyShape role={role} size={size} color={color} charging={charging} theme={theme} />
+      {shape3d ? (
+        (targeted || charging) && <TargetBrackets size={size} color={theme.danger} />
+      ) : (
+        <EnemyShape role={role} size={size} color={color} charging={charging} theme={theme} />
+      )}
+    </View>
+  );
+}
+
+/** 3D 적 위의 조준·공격 직전 표시: 네 귀퉁이 꺾쇠 */
+function TargetBrackets({ size, color }: { size: number; color: string }) {
+  const arm = Math.max(8, Math.min(22, size * 0.22));
+  const corner = (pos: object, borders: object) => <View style={[styles.abs, pos, { width: arm, height: arm, borderColor: color }, borders]} />;
+  return (
+    <View testID="target-brackets" pointerEvents="none" style={[styles.abs, { left: 0, top: 0, width: size, height: size }]}>
+      {corner({ left: 0, top: 0 }, { borderLeftWidth: 2, borderTopWidth: 2 })}
+      {corner({ right: 0, top: 0 }, { borderRightWidth: 2, borderTopWidth: 2 })}
+      {corner({ left: 0, bottom: 0 }, { borderLeftWidth: 2, borderBottomWidth: 2 })}
+      {corner({ right: 0, bottom: 0 }, { borderRightWidth: 2, borderBottomWidth: 2 })}
     </View>
   );
 }

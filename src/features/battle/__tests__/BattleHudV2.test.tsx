@@ -14,15 +14,35 @@ import * as Haptics from 'expo-haptics';
 import { BattleHudV2, type BattleGame } from '../BattleHudV2';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
-jest.mock('@/gfx/GunViewmodel', () => ({ GunViewmodel: () => null }));
-jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), notificationAsync: jest.fn(), ImpactFeedbackStyle: { Light: 'l', Medium: 'm', Heavy: 'h' }, NotificationFeedbackType: { Warning: 'w' } }));
+// 3D는 jest에서 못 그린다. 테스트가 정한 상태를 HUD에 알려주기만 한다
+let mockGfxStatus: 'loading' | 'ready' | 'failed' = 'loading';
+jest.mock('@/gfx/Battle3D', () => ({
+  Battle3D: (p: { onStatus: (s: string) => void }) => {
+    const { useEffect } = require('react');
+    useEffect(() => p.onStatus(mockGfxStatus), []);
+    return null;
+  },
+}));
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn(),
+  notificationAsync: jest.fn(),
+  ImpactFeedbackStyle: { Light: 'l', Medium: 'm', Heavy: 'h' },
+  NotificationFeedbackType: { Warning: 'w' },
+}));
 jest.mock('@expo-google-fonts/barlow-condensed', () => ({ useFonts: () => [true], BarlowCondensed_600SemiBold: 1, BarlowCondensed_700Bold: 2 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 const GUN: WeaponStats = { code: 'P17', name: 'P17', damage: 100, rpm: 400, magazineSize: 17, reloadMs: 1600 };
 const DRONE: EnemyStats = { code: 'DUMMY', name: '정찰 드론', hp: 100, radiusM: 0.3 };
 const BOSS: EnemyStats = { code: 'BOSS', name: '지휘 기체', hp: 2000, radiusM: 0.8, role: 'BOSS', rankingWeight: 0 };
-const STAGE: StageDef = { code: '1-5', chapter: 1, order: 5, name: '지휘 기체', waves: [{ enemies: [{ code: 'BOSS', count: 1 }] }], stars: { minHpRatio: 0.5, minAccuracy: 0.7 } };
+const STAGE: StageDef = {
+  code: '1-5',
+  chapter: 1,
+  order: 5,
+  name: '지휘 기체',
+  waves: [{ enemies: [{ code: 'BOSS', count: 1 }] }],
+  stars: { minHpRatio: 0.5, minAccuracy: 0.7 },
+};
 
 let clock = 0;
 const now = () => clock;
@@ -30,7 +50,10 @@ const now = () => clock;
 function makeGame(kind: 'ranking' | 'story'): BattleGame {
   let ids = 0;
   const core = new GameCore(GUN, () => `s${++ids}`);
-  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  const authority = new LocalHitAuthority(
+    (id) => core.getState().targets.find((t) => t.id === id),
+    () => GUN,
+  );
   core.connect(authority);
   const run = kind === 'story' ? new StoryRun(STAGE, 3, 'P17', 0) : new TimeAttackRun(3, 'P17', [DRONE], 0);
   const director = new BattleDirector(core, authority, run, {
@@ -58,6 +81,7 @@ async function step(ms: number) {
 }
 
 beforeEach(() => {
+  mockGfxStatus = 'loading';
   clock = 0;
   frames = [];
   jest.useFakeTimers();
@@ -168,10 +192,23 @@ test('시간이 끝나면 onEnd를 한 번만 부른다', async () => {
 });
 
 test('적의 공격: 조준당함 띠(저격형) → 피격 heavy 진동, 띠는 사격과 함께 끝', async () => {
-  const SENTRY: EnemyStats = { code: 'RANGED', name: '센트리 건', hp: 100, radiusM: 0.3, role: 'RANGED', stopDistanceM: 4.8, attackEveryMs: 2_000, attackDamage: 15, attackWarnMs: 1_000 };
+  const SENTRY: EnemyStats = {
+    code: 'RANGED',
+    name: '센트리 건',
+    hp: 100,
+    radiusM: 0.3,
+    role: 'RANGED',
+    stopDistanceM: 4.8,
+    attackEveryMs: 2_000,
+    attackDamage: 15,
+    attackWarnMs: 1_000,
+  };
   let ids = 0;
   const core = new GameCore(GUN, () => `s${++ids}`);
-  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  const authority = new LocalHitAuthority(
+    (id) => core.getState().targets.find((t) => t.id === id),
+    () => GUN,
+  );
   core.connect(authority);
   const stage: StageDef = { ...STAGE, code: '1-2', waves: [{ enemies: [{ code: 'RANGED', count: 1 }] }] };
   const run = new StoryRun(stage, 3, 'P17', 0);
@@ -193,4 +230,29 @@ test('적의 공격: 조준당함 띠(저격형) → 피격 heavy 진동, 띠는
   expect((Haptics.impactAsync as jest.Mock).mock.calls.map((c) => c[0])).toContain('h');
   expect(screen.queryByText(/^조준당함 · /)).toBeNull();
   expect(run.current.hp).toBe(85);
+});
+
+test('3D가 준비되면 2D 총·2D 적 모양 대신 3D가 그리고, 조준한 적에는 빨간 꺾쇠만', async () => {
+  mockGfxStatus = 'ready';
+  const game = makeGame('ranking');
+  clock = COUNTDOWN_MS;
+  // 처음엔 적 반대쪽(남쪽)을 본다
+  forward.current = [0, -1, 0];
+  await renderHud(game);
+  await step(16);
+  expect(screen.queryByTestId('gun-2d')).toBeNull();
+  expect(screen.queryByTestId('target-brackets')).toBeNull();
+  // 적을 정면에 두면 조준이 잠겨 그 적에 빨간 꺾쇠
+  lookAt(game);
+  // 다시 그리기는 30Hz라 한 번 넘게
+  await step(40);
+  expect(screen.getByTestId('target-brackets')).toBeTruthy();
+});
+
+test('3D를 못 그리면 2D 총으로', async () => {
+  mockGfxStatus = 'failed';
+  const game = makeGame('ranking');
+  await renderHud(game);
+  await step(16);
+  expect(screen.getByTestId('gun-2d')).toBeTruthy();
 });
