@@ -38,6 +38,7 @@ export class SessionManager {
   private refreshToken: string | null = null;
   private user: UserInfo | null = null;
   private inFlight: Promise<SessionState> | null = null;
+  private readonly listeners = new Set<(state: SessionState) => void>();
 
   constructor(
     private readonly api: AuthApi | null,
@@ -65,13 +66,23 @@ export class SessionManager {
     return state.status === 'signed-in' ? (this.access?.token ?? null) : null;
   }
 
+  /** 계정이 바뀌면(새 게스트, 탈퇴 뒤 다시 시작) 알려준다. 반환값을 부르면 그만 받는다 */
+  subscribe(listener: (state: SessionState) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
   /**
    * 토큰이 필요한 API 호출. 401이면 토큰을 새로 받아 한 번만 다시 부른다.
    * call이 받은 토큰으로 요청하고, 401이었는지를 돌려줘야 한다.
+   * **토큰을 새로 받는 사이 다른 계정(새 게스트)이 됐으면 다시 부르지 않는다** (탈퇴·닉네임·기록 제출이 엉뚱한 계정으로 가지 않게)
    */
   async withAccessToken<T>(call: (accessToken: string) => Promise<{ unauthorized: boolean; value: T }>): Promise<T | null> {
     const token = await this.getAccessToken();
     if (!token) return null;
+    const owner = this.user?.id ?? null;
     const first = await call(token);
     if (!first.unauthorized) return first.value;
 
@@ -79,6 +90,7 @@ export class SessionManager {
     if (this.access?.token === token) this.access = null;
     const retryToken = await this.getAccessToken();
     if (!retryToken) return null;
+    if (owner !== null && this.user?.id !== owner) return null;
     const second = await call(retryToken);
     return second.unauthorized ? null : second.value;
   }
@@ -134,8 +146,11 @@ export class SessionManager {
     }
     const expiresAt = Date.parse(tokens.accessTokenExpiresAt);
     this.access = { token: tokens.accessToken, expiresAt: Number.isNaN(expiresAt) ? this.now() : expiresAt };
+    const changed = this.user?.id !== user.id;
     this.user = user;
-    return { status: 'signed-in', user };
+    const state: SessionState = { status: 'signed-in', user };
+    if (changed) this.notify(state);
+    return state;
   }
 
   private async readSavedToken(): Promise<string | null | typeof READ_FAILED> {
@@ -154,22 +169,34 @@ export class SessionManager {
     }
   }
 
-  /** 서버가 바꾼 계정 정보(닉네임 등)를 반영한다 */
+  /** 서버가 바꾼 계정 정보(닉네임 등)를 반영한다. 그사이 다른 계정이 됐으면 무시하고 지금 계정을 돌려준다 */
   updateUser(user: UserInfo): SessionState {
+    if (this.user && this.user.id !== user.id) return { status: 'signed-in', user: this.user };
     this.user = user;
-    return { status: 'signed-in', user };
+    const state: SessionState = { status: 'signed-in', user };
+    this.notify(state);
+    return state;
   }
 
   /**
-   * 이 기기의 계정을 잊는다 (탈퇴한 뒤). 토큰을 지우고, 다음 [start]가 새 게스트를 만든다.
-   * 이미 돌고 있는 refresh가 끝나기를 기다린 뒤 지운다 (그 결과가 지운 토큰을 되살리지 않게)
+   * [deletedUserId]가 탈퇴했다. 이 기기가 아직 그 계정이면 토큰을 지우고 새 게스트로 시작한다.
+   * 그사이 다른 요청이 이미 새 게스트를 만들었으면 그 계정을 그대로 쓴다 (게스트를 두 번 만들거나 새 계정을 지우지 않게).
+   * 돌고 있는 refresh가 끝난 뒤, 다른 refresh와 겹치지 않게 한 번에 처리한다
    */
-  async forgetAccount(): Promise<void> {
+  async restartAfterDeletion(deletedUserId: string): Promise<SessionState> {
     await this.inFlight?.catch(() => undefined);
-    this.access = null;
-    this.refreshToken = null;
-    this.user = null;
-    await this.clearSavedToken();
+    return this.singleFlight(async () => {
+      if (this.user && this.user.id !== deletedUserId) return { status: 'signed-in', user: this.user };
+      this.access = null;
+      this.refreshToken = null;
+      this.user = null;
+      await this.clearSavedToken();
+      return this.establish();
+    });
+  }
+
+  private notify(state: SessionState) {
+    this.listeners.forEach((listener) => listener(state));
   }
 
   get currentUser(): UserInfo | null {

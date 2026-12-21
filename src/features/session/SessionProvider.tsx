@@ -13,8 +13,8 @@ type SessionContextValue = {
   retry: () => void;
   /** 닉네임을 바꾼 뒤 화면에 반영 */
   setUser: (user: UserInfo) => void;
-  /** 탈퇴한 뒤: 이 기기의 계정을 지우고 새 게스트로 시작 */
-  startOver: () => Promise<void>;
+  /** [deletedUserId]가 탈퇴한 뒤: 이 기기가 아직 그 계정이면 지우고 새 게스트로 시작 */
+  startOver: (deletedUserId: string) => Promise<void>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -58,6 +58,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [manager]);
 
   useEffect(() => start(), [start]);
+  // 다른 화면의 요청이 토큰을 새로 받다가 계정이 바뀌어도 화면이 따라가게 한다
+  useEffect(() => manager.subscribe(setState), [manager]);
 
   const value = useMemo(
     () => ({
@@ -65,9 +67,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       manager,
       retry: () => void start(),
       setUser: (user: UserInfo) => setState(manager.updateUser(user)),
-      startOver: async () => {
-        await manager.forgetAccount();
-        start();
+      startOver: async (deletedUserId: string) => {
+        setState(await manager.restartAfterDeletion(deletedUserId));
       },
     }),
     [state, manager, start],
