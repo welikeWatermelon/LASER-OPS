@@ -1,0 +1,111 @@
+import { BattleDirector, ENEMY_BEHAVIOR } from '../battleDirector';
+import { GameCore } from '../gameCore';
+import { LocalHitAuthority } from '../hitAuthority';
+import { headingOf } from '../lookSpace';
+import { RankingRun } from '../rankingRun';
+import { StoryRun, WAVE_INTRO_MS } from '../storyRun';
+import type { StageDef } from '../storyStages';
+import type { EnemyStats, Vec3, WeaponStats } from '../types';
+
+const GUN: WeaponStats = { code: 'G', name: '총', damage: 100, rpm: 6000, magazineSize: 30, reloadMs: 1000 };
+const DUMMY: EnemyStats = { code: 'DUMMY', name: '훈련용 드론', hp: 100, radiusM: 0.4 };
+const STAGE: StageDef = {
+  code: '1-1',
+  chapter: 1,
+  order: 1,
+  name: '테스트',
+  waves: [{ enemies: [{ code: 'DUMMY', count: 2 }] }],
+  stars: { minHpRatio: 0.5, minAccuracy: 0.7 },
+};
+
+function setup(kind: 'story' | 'ranking' = 'story') {
+  let clock = 0;
+  let ids = 0;
+  const core = new GameCore(GUN, () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`);
+  const authority = new LocalHitAuthority(
+    (id) => core.getState().targets.find((t) => t.id === id),
+    () => GUN,
+  );
+  core.connect(authority);
+  const run = kind === 'story' ? new StoryRun(STAGE, 2, 'G', 0) : new RankingRun(2, 'G', 0);
+  const director = new BattleDirector(core, authority, run, {
+    enemyStats: [DUMMY],
+    waveSpec: () => (run instanceof StoryRun ? run.waveEnemies() : [{ code: 'DUMMY', count: 3 }]),
+    originHeading: 0,
+    random: () => 0.5,
+    newId: () => `enemy-${++ids}`,
+    now: () => clock,
+  });
+  const at = (t: number) => {
+    clock = t;
+    director.tick(t);
+  };
+  const lookAt = (pos: Vec3): Vec3 => {
+    const n = Math.hypot(...pos);
+    return [pos[0] / n, pos[1] / n, pos[2] / n];
+  };
+  return { core, run, director, at, lookAt, setClock: (t: number) => (clock = t) };
+}
+
+test('소개 시간이 지나야 적이 나오고, 처음 바라본 방향 좌우로 펼쳐진다', () => {
+  const { director, at } = setup();
+  at(WAVE_INTRO_MS - 1);
+  expect(director.visibleEnemies).toHaveLength(0);
+  at(WAVE_INTRO_MS);
+  expect(director.visibleEnemies).toHaveLength(2);
+  const headings = director.visibleEnemies.map((e) => headingOf(director.positionOf(e)));
+  headings.forEach((h) => expect(Math.abs(h)).toBeLessThanOrEqual(((ENEMY_BEHAVIOR.spreadDeg + 30) * Math.PI) / 180));
+  expect(headings[0]).toBeLessThan(headings[1]);
+});
+
+test('적을 조준해서 쏘면 처치되고, 다 잡으면 스토리가 클리어된다', () => {
+  const { director, at, lookAt, run, setClock } = setup();
+  at(WAVE_INTRO_MS);
+  let t = WAVE_INTRO_MS;
+  while (director.visibleEnemies.length > 0) {
+    const enemy = director.visibleEnemies[0];
+    t += 100;
+    setClock(t);
+    expect(director.fire(lookAt(director.positionOf(enemy)))).toBe(true);
+  }
+  expect(run.current).toMatchObject({ status: 'CLEARED', kills: 2, shots: 2 });
+});
+
+test('빗나간 발사도 발사 수에 들어간다', () => {
+  const { director, at, run } = setup();
+  at(WAVE_INTRO_MS);
+  director.fire([0, 0, -1]);
+  expect(run.current).toMatchObject({ shots: 1, kills: 0 });
+});
+
+test('적은 다가와 2m에서 멈추고 주기적으로 공격한다', () => {
+  const { director, at, run } = setup();
+  at(WAVE_INTRO_MS);
+  for (let t = WAVE_INTRO_MS; t <= WAVE_INTRO_MS + 20_000; t += 100) at(t);
+  director.visibleEnemies.forEach((e) => expect(e.distance).toBe(ENEMY_BEHAVIOR.stopDistanceM));
+  expect(run.current.hp).toBeLessThan(100);
+});
+
+test('HP가 0이 되면 스토리 실패, 그 뒤로는 쏠 수 없다', () => {
+  const { director, at, run } = setup();
+  at(WAVE_INTRO_MS);
+  for (let t = WAVE_INTRO_MS; run.current.status === 'PLAYING' && t < 600_000; t += 100) at(t);
+  expect(run.current).toMatchObject({ status: 'FAILED', hp: 0 });
+  expect(director.fire([0, 1, 0])).toBe(false);
+});
+
+test('랭킹: 웨이브를 깨면 다음 웨이브 적이 소개 뒤에 나온다', () => {
+  const { director, at, lookAt, run, setClock } = setup('ranking');
+  at(WAVE_INTRO_MS);
+  let t = WAVE_INTRO_MS;
+  while (director.visibleEnemies.length > 0) {
+    t += 100;
+    setClock(t);
+    director.fire(lookAt(director.positionOf(director.visibleEnemies[0])));
+  }
+  expect(run.current).toMatchObject({ wave: 2, bestWave: 1 });
+  at(t + 1);
+  expect(director.visibleEnemies).toHaveLength(0);
+  at(t + WAVE_INTRO_MS);
+  expect(director.visibleEnemies).toHaveLength(3);
+});

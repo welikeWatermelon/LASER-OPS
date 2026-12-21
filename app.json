@@ -55,6 +55,14 @@
         {
           "faceIDPermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "주변 공간을 비춰 AR 전장을 만들기 위해 카메라를 사용해요.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {
