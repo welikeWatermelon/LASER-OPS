@@ -5,10 +5,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 
 const root = process.argv[2] ?? join(process.cwd(), 'assets', 'models');
 const budgets = JSON.parse(readFileSync(join(root, 'budgets.json'), 'utf8'));
-const io = new NodeIO();
+// 확장(GPU 인스턴싱 등)을 알아야 인스턴스 수를 셀 수 있다
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
 const walk = (dir) => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]));
 
@@ -34,16 +36,36 @@ function imageSize(bytes) {
   return null;
 }
 
-/** 삼각형 수 (인덱스가 없으면 정점 수 / 3, TRIANGLES 모드만) */
+/** 프리미티브 하나의 삼각형 수. TRIANGLES(4)는 n/3, STRIP(5)·FAN(6)은 n-2, 점·선은 0 */
+function primitiveTriangles(prim) {
+  const idx = prim.getIndices();
+  const n = idx ? idx.getCount() : (prim.getAttribute('POSITION')?.getCount() ?? 0);
+  const mode = prim.getMode();
+  if (mode === 4) return Math.floor(n / 3);
+  if (mode === 5 || mode === 6) return Math.max(0, n - 2);
+  return 0;
+}
+
+/**
+ * 화면에 그려지는 삼각형 수. 씬의 노드를 돌면서 메시마다 세기 때문에
+ * 같은 메시를 여러 노드가 쓰면 그만큼, GPU 인스턴싱(EXT_mesh_gpu_instancing)이면 인스턴스 수만큼 곱한다
+ */
 function triangles(doc) {
   let n = 0;
-  for (const mesh of doc.getRoot().listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      if (prim.getMode() !== 4) continue;
-      const idx = prim.getIndices();
-      n += Math.floor((idx ? idx.getCount() : prim.getAttribute('POSITION')?.getCount() ?? 0) / 3);
+  const visit = (node) => {
+    const mesh = node.getMesh();
+    if (mesh) {
+      const per = mesh.listPrimitives().reduce((sum, prim) => sum + primitiveTriangles(prim), 0);
+      const inst = node.getExtension('EXT_mesh_gpu_instancing');
+      const count = inst ? (inst.listAttributes()[0]?.getCount() ?? 1) : 1;
+      n += per * count;
     }
-  }
+    node.listChildren().forEach(visit);
+  };
+  const scenes = doc.getRoot().listScenes();
+  // 씬이 없는 파일은 메시를 한 번씩
+  if (scenes.length === 0) doc.getRoot().listMeshes().forEach((m) => (n += m.listPrimitives().reduce((s, p) => s + primitiveTriangles(p), 0)));
+  scenes.forEach((scene) => scene.listChildren().forEach(visit));
   return n;
 }
 

@@ -60,4 +60,33 @@ describe('3D 에셋 검사 (ASSET-01)', () => {
     expect(r.out).toContain('enemy/extra.glb: budgets.json에 없는 모델');
     expect(r.out).toContain('enemy/tank/model.glb: 파일 없음');
   });
+
+  test('삼각형은 STRIP·FAN, 여러 노드가 같이 쓰는 메시, GPU 인스턴싱까지 센다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'models-tri-'));
+    writeFileSync(join(dir, 'budgets.json'), JSON.stringify({ maxFileBytes: 5242880, models: { 'enemy/drone/model.glb': { maxTriangles: 20, maxTextureSize: 1024, animations: [], nodes: [] } } }));
+    mkdirSync(join(dir, 'enemy', 'drone'), { recursive: true });
+    // 삼각형 띠(정점 10개 = 8개)를 두 노드가 같이 쓰고 + 삼각형 1개짜리를 5개 인스턴싱 = 8×2 + 5 = 21
+    const make = `
+      import { Document, NodeIO } from '@gltf-transform/core';
+      import { ALL_EXTENSIONS, EXTMeshGPUInstancing } from '@gltf-transform/extensions';
+      const doc = new Document();
+      const buf = doc.createBuffer();
+      const pos = (n) => doc.createAccessor().setType('VEC3').setArray(new Float32Array(n * 3).map((_, i) => i % 7)).setBuffer(buf);
+      const strip = doc.createMesh().addPrimitive(doc.createPrimitive().setMode(5).setAttribute('POSITION', pos(10)));
+      const tri = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos(3)));
+      const ext = doc.createExtension(EXTMeshGPUInstancing);
+      const t = doc.createAccessor().setType('VEC3').setArray(new Float32Array(15)).setBuffer(buf);
+      const inst = ext.createInstancedMesh().setAttribute('TRANSLATION', t);
+      const scene = doc.createScene();
+      scene.addChild(doc.createNode('a').setMesh(strip));
+      scene.addChild(doc.createNode('b').setMesh(strip));
+      scene.addChild(doc.createNode('c').setMesh(tri).setExtension('EXT_mesh_gpu_instancing', inst));
+      await new NodeIO().registerExtensions(ALL_EXTENSIONS).write(${JSON.stringify(join(dir, 'enemy', 'drone', 'model.glb'))}, doc);
+    `;
+    execFileSync('node', ['--input-type=module', '-e', make], { cwd: repo });
+    const r = check(dir);
+    expect(r.ok).toBe(false);
+    expect(r.out).toContain('삼각형 21 > 20');
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

@@ -40,9 +40,13 @@ export class GunAnimator {
   private wasAiming = false;
   private nextKey = 1;
 
-  /** @param durationsMs 클립 길이 (GLB에서 읽음, ms). 없는 클립은 Idle로 대신한다 */
-  constructor(private readonly durationsMs: Partial<Record<GunClip, number>>, now = 0) {
+  /**
+   * @param durationsMs 클립 길이 (GLB에서 읽음, ms). 없는 클립은 Idle로 대신한다
+   * @param firedAt 만들 때 이미 있던 마지막 발사 시각. 모델이 늦게 읽혀도 예전 발사로 Fire를 틀지 않게
+   */
+  constructor(private readonly durationsMs: Partial<Record<GunClip, number>>, now = 0, firedAt: number | null = null) {
     this.cmd = { clip: 'Idle', startedAt: now, timeScale: 1, loop: true, aimHold: false, key: 0 };
+    this.seenFiredAt = firedAt;
   }
 
   get current(): GunAnimCommand {
@@ -68,7 +72,8 @@ export class GunAnimator {
     // 2) 장전: 빈 탄창이면 ReloadEmpty. 클립 길이를 남은 장전 시간에 맞춘다 (FireEmpty가 끝난 뒤 시작)
     if (reloading) {
       const fireEmptyPlaying = this.cmd.clip === 'FireEmpty' && !this.finished(now);
-      const reloadPlaying = (this.cmd.clip === 'Reload' || this.cmd.clip === 'ReloadEmpty') && this.reloadFor === reloadingUntil;
+      // 이번 장전을 이미 시작했는지는 장전 끝 시각으로만 본다 (클립이 없어 Idle로 대신 틀었어도 매 프레임 다시 시작하지 않게)
+      const reloadPlaying = this.reloadFor === reloadingUntil;
       if (!fireEmptyPlaying && !reloadPlaying) {
         const clip: GunClip = ammo === 0 ? 'ReloadEmpty' : 'Reload';
         const dur = this.durationOf(clip);
@@ -79,7 +84,17 @@ export class GunAnimator {
     }
 
     // 3) 정조준 켜고 끄기
-    if (aimChanged) return this.start(aiming ? 'AimIn' : 'AimOut', now, 1, false, false);
+    if (aimChanged) {
+      const clip: GunClip = aiming ? 'AimIn' : 'AimOut';
+      // 반대쪽 클립이 아직 도는 중이면 그만큼 간 자리에서 시작한다 (AimIn 절반에서 떼면 AimOut도 절반부터)
+      const opposite: GunClip = aiming ? 'AimOut' : 'AimIn';
+      let startedAt = now;
+      if (this.cmd.clip === opposite && !this.finished(now)) {
+        const done = Math.min(1, (now - this.cmd.startedAt) / Math.max(1, this.durationOf(opposite)));
+        startedAt = now - (1 - done) * this.durationOf(clip);
+      }
+      return this.start(clip, startedAt, 1, false, false);
+    }
 
     // 4) 한 번 도는 클립이 끝났으면 Idle (정조준 중이면 정조준 자세로)
     if (!this.cmd.loop && this.finished(now)) return this.start('Idle', now, 1, true, aiming);

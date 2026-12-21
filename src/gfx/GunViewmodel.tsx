@@ -1,13 +1,17 @@
 import { Canvas, useFrame, useLoader } from '@react-three/fiber/native';
-import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import type { GameCore } from '@/game/gameCore';
 
 import { GUN_CLIPS, type GunAnimCommand, GunAnimator, type GunClip } from './gunAnimator';
 import { aimOffsetOf } from './modelUtils';
+import { installTextDecoder } from './textDecoder';
+
+installTextDecoder();
 
 /**
  * 1인칭 총 3D 뷰모델 (dev/orders/002 GFX-01·02).
@@ -30,33 +34,64 @@ type Props = {
   fallback: ReactNode;
 };
 
+type Status = 'loading' | 'ready' | 'failed';
+
 export function GunViewmodel(props: Props) {
+  const [status, setStatus] = useState<Status>('loading');
+  const fail = (error: unknown) => {
+    console.warn('[gfx] 3D 총을 그리지 못해 2D로 대신해요', error);
+    setStatus('failed');
+  };
+  // 읽는 동안·실패하면 2D 총을 보여준다. 개발 모드에서는 실패를 화면에 적어 놓친 채 지나가지 않게
+  const fallback = (
+    <>
+      {props.fallback}
+      {__DEV__ && status === 'failed' && (
+        <View pointerEvents="none" style={styles.devNote}>
+          <Text style={styles.devNoteText}>3D 총 실패 → 2D</Text>
+        </View>
+      )}
+    </>
+  );
+  if (status === 'failed') return fallback;
   return (
-    <GlErrorBoundary fallback={props.fallback}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Canvas
-          style={StyleSheet.absoluteFill}
-          gl={{ alpha: true, antialias: true }}
-          camera={{ fov: 50, near: 0.01, far: 5, position: [0, 0, 0] }}
-          onCreated={({ gl }) => {
-            gl.setClearColor(0x000000, 0);
-          }}
-        >
-          <ambientLight intensity={0.9} />
-          <directionalLight position={[1, 2, 1]} intensity={1.6} />
-          <directionalLight position={[-1, 0.5, 0.5]} intensity={0.5} />
-          <Suspense fallback={null}>
-            <GunModel {...props} />
-          </Suspense>
-        </Canvas>
-      </View>
-    </GlErrorBoundary>
+    <>
+      {status === 'loading' && fallback}
+      <GlErrorBoundary onError={fail}>
+        <GunCanvas {...props} onReady={() => setStatus('ready')} onFail={fail} />
+      </GlErrorBoundary>
+    </>
   );
 }
 
-function GunModel({ core, clock, aiming, onFps }: Props) {
+function GunCanvas(props: Props & { onReady: () => void; onFail: (e: unknown) => void }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Canvas
+        style={StyleSheet.absoluteFill}
+        // 카메라 화면·HUD와 같이 돌아서 무겁지 않게: 안티앨리어싱 끔, 해상도는 2배까지 (onCreated)
+        gl={{ alpha: true, antialias: false }}
+        camera={{ fov: 50, near: 0.01, far: 5, position: [0, 0, 0] }}
+        onCreated={({ gl, setDpr }) => {
+          setDpr(Math.min(2, PixelRatio.get()));
+          gl.setClearColor(0x000000, 0);
+        }}
+      >
+        <ambientLight intensity={0.9} />
+        <directionalLight position={[1, 2, 1]} intensity={1.6} />
+        <directionalLight position={[-1, 0.5, 0.5]} intensity={0.5} />
+        <Suspense fallback={null}>
+          <GunModel {...props} />
+        </Suspense>
+      </Canvas>
+    </View>
+  );
+}
+
+function GunModel({ core, clock, aiming, onFps, onReady, onFail }: Props & { onReady: () => void; onFail: (e: unknown) => void }) {
   const gltf = useLoader(GLTFLoader, PISTOL) as GLTF;
-  const scene = useMemo(() => gltf.scene.clone(true), [gltf]);
+  // 스킨(손 뼈대)이 있는 모델은 SkeletonUtils로 복제해야 복제본의 뼈가 움직인다
+  const scene = useMemo(() => cloneSkinned(gltf.scene), [gltf]);
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const clips = useMemo(() => {
     const byName = new Map<string, THREE.AnimationClip>();
@@ -69,10 +104,14 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
       const clip = clips.get(name);
       if (clip) durations[name] = clip.duration * 1000;
     });
-    return new GunAnimator(durations, clock());
-  }, [clips, clock]);
+    return new GunAnimator(durations, clock(), core.getState().lastFiredAt);
+  }, [clips, clock, core]);
   // 정조준 자세: AimIn 클립 끝 프레임에서 모델 맨 위 노드가 움직인 만큼을 코드로 더한다 (클립을 하나만 틀기 때문)
-  const aimOffset = useMemo(() => aimOffsetOf(scene, clips.get('AimIn')), [scene, clips]);
+  const aimOffset = useMemo(() => {
+    const o = aimOffsetOf(scene, clips.get('AimIn'));
+    if (__DEV__ && o.lengthSq() === 0) console.warn('[gfx] AimIn이 맨 위 노드 위치를 움직이지 않아 정조준 자세를 코드로 더할 수 없어요 (모델 규칙: 맨 위 노드 이동)');
+    return o;
+  }, [scene, clips]);
   const holder = useRef<THREE.Group>(null);
   const flash = useRef<THREE.PointLight>(null);
   const playing = useRef<{ key: number; clip: GunClip | null; action: THREE.AnimationAction | null }>({ key: -1, clip: null, action: null });
@@ -80,6 +119,9 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
   const aimingRef = useRef(aiming);
   aimingRef.current = aiming;
   const fps = useRef({ frames: 0, since: 0 });
+  const failed = useRef(false);
+
+  useEffect(onReady, [onReady]);
 
   useEffect(
     () => () => {
@@ -89,6 +131,17 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
   );
 
   useFrame((_, delta) => {
+    // useFrame 안의 에러는 에러 경계가 못 잡는다. 한 번 나면 2D로 바꾸고 더 그리지 않는다
+    if (failed.current) return;
+    try {
+      frame(delta);
+    } catch (e) {
+      failed.current = true;
+      onFail(e);
+    }
+  });
+
+  function frame(delta: number) {
     const now = clock();
     const state = core.getState();
     const cmd = animator.update({
@@ -99,8 +152,9 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
       shotIntervalMs: 60_000 / state.weapon.rpm,
       aiming: aimingRef.current,
     });
-    apply(cmd, now);
-    mixer.update(delta);
+    // 새 클립은 apply에서 시각을 맞췄으니 이 프레임엔 더 진행하지 않는다 (한 프레임 앞서가지 않게)
+    const started = apply(cmd, now);
+    mixer.update(started ? 0 : delta);
 
     // 정조준 자세 더하기 (부드럽게 0.15초)
     const target = cmd.aimHold ? 1 : 0;
@@ -116,10 +170,11 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
       f.frames = 0;
       f.since = now;
     }
-  });
+  }
 
-  function apply(cmd: GunAnimCommand, now: number) {
-    if (playing.current.key === cmd.key) return;
+  /** 새 클립을 틀었으면 true */
+  function apply(cmd: GunAnimCommand, now: number): boolean {
+    if (playing.current.key === cmd.key) return false;
     // AimIn·AimOut 클립은 자세 이동을 직접 담고 있다. 그 앞뒤에서는 코드로 더하는 정조준 자세를 바로 맞춰야
     // AimIn이 끝나는 순간 허리로 튀었다가 다시 올라오지 않는다
     if (cmd.clip === 'AimIn' || cmd.clip === 'AimOut' || playing.current.clip === 'AimIn') aimBlend.current = cmd.aimHold ? 1 : 0;
@@ -128,7 +183,7 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
     playing.current.action?.stop();
     if (!clip) {
       playing.current = { key: cmd.key, clip: cmd.clip, action: null };
-      return;
+      return true;
     }
     const action = mixer.clipAction(clip);
     action.reset();
@@ -139,6 +194,7 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
     // 시작 시각이 조금 지났으면 그만큼 앞으로 (연사 중 프레임 사이 발사)
     action.time = Math.max(0, ((now - cmd.startedAt) / 1000) * cmd.timeScale);
     playing.current = { key: cmd.key, clip: cmd.clip, action };
+    return true;
   }
 
   return (
@@ -150,16 +206,21 @@ function GunModel({ core, clock, aiming, onFps }: Props) {
   );
 }
 
-/** GL을 못 만들거나 모델을 못 읽으면 2D 총으로 (Expo Go가 아닌 웹 등) */
-class GlErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+/** GL을 못 만들거나 모델을 못 읽으면 2D 총으로 (Expo Go가 아닌 웹 등). Canvas 안의 에러도 R3F가 바깥으로 다시 던져 여기서 잡힌다 */
+class GlErrorBoundary extends Component<{ onError: (e: unknown) => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(error: unknown) {
-    console.warn('[gfx] 3D 총을 그리지 못해 2D로 대신해요', error);
+    this.props.onError(error);
   }
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    return this.state.failed ? null : this.props.children;
   }
 }
+
+const styles = StyleSheet.create({
+  devNote: { position: 'absolute', left: 8, bottom: 4, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 4 },
+  devNoteText: { color: '#FFC400', fontSize: 10 },
+});

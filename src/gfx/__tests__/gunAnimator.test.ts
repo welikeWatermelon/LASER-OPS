@@ -59,4 +59,35 @@ describe('1인칭 총 애니메이션 (GFX-02)', () => {
     const a = new GunAnimator({ Idle: 1000, Fire: 150 });
     expect(a.update({ ...base, now: 0, ammo: 0, lastFiredAt: 0 }).clip).toBe('Idle');
   });
+
+  test('Reload 클립이 없는 모델이면 장전 동안 Idle을 한 번만 튼다 (매 프레임 다시 시작하지 않음)', () => {
+    const { Reload: _r, ReloadEmpty: _e, ...noReload } = DUR;
+    const a = new GunAnimator(noReload);
+    const k = a.update({ ...base, now: 500, ammo: 9, reloadingUntil: 2000 });
+    expect(k.clip).toBe('Idle');
+    expect(a.update({ ...base, now: 516, ammo: 9, reloadingUntil: 2000 }).key).toBe(k.key);
+    expect(a.update({ ...base, now: 900, ammo: 9, reloadingUntil: 2000 }).key).toBe(k.key);
+  });
+
+  test('모델이 늦게 읽혀도 예전 발사로 Fire를 틀지 않는다', () => {
+    const a = new GunAnimator(DUR, 10_000, 3_000);
+    expect(a.update({ ...base, now: 10_000, ammo: 12, lastFiredAt: 3_000 }).clip).toBe('Idle');
+    expect(a.update({ ...base, now: 10_100, ammo: 11, lastFiredAt: 10_100 }).clip).toBe('Fire');
+  });
+
+  test('AimIn 도중에 떼면 AimOut은 그만큼 간 자리에서 시작한다', () => {
+    const a = new GunAnimator(DUR);
+    expect(a.update({ ...base, now: 1000, aiming: true })).toMatchObject({ clip: 'AimIn', startedAt: 1000 });
+    // 200ms 중 50ms(1/4) 진행 → AimOut은 3/4 지점(150ms 진행한 것처럼)에서
+    expect(a.update({ ...base, now: 1050, aiming: false })).toMatchObject({ clip: 'AimOut', startedAt: 900 });
+    expect(a.update({ ...base, now: 1100, aiming: false }).clip).toBe('Idle');
+  });
+
+  test('장전 중에 정조준을 켜도 장전 클립은 끊기지 않고, 끝나면 정조준 자세로', () => {
+    const a = new GunAnimator(DUR);
+    const r = a.update({ ...base, now: 500, ammo: 9, reloadingUntil: 2000 });
+    expect(a.update({ ...base, now: 800, ammo: 9, reloadingUntil: 2000, aiming: true }).key).toBe(r.key);
+    expect(a.update({ ...base, now: 2001, ammo: 17, reloadingUntil: 2000, aiming: true })).toMatchObject({ clip: 'Idle', aimHold: true });
+  });
 });
+
