@@ -45,6 +45,26 @@ git clone https://github.com/welikeWatermelon/LASER-OPS-server.git
 
 ---
 
+## iPhone에서 바로 확인하기 (Expo Go, 무료)
+
+Apple Developer Program 없이도 **AR이 아닌 부분**(서버 연결, 게스트 계정, 게임 설정)은 iPhone에서 확인할 수 있어요. App Store의 **Expo Go** 앱을 써요.
+
+1. **iPhone**: App Store에서 "Expo Go" 설치
+2. **PC**: 서버 켜기 (서버 레포 README "서버 실행"), `.env`에 PC의 LAN IP 넣기 (아래 "3-1" 참고)
+3. **UCRT64 터미널, `/c/projects/LASER/LASER-OPS`**:
+
+   ```bash
+   npx expo start --go
+   ```
+4. **iPhone**: 기본 카메라로 터미널의 QR을 찍으면 Expo Go에서 열려요 (PC와 같은 Wi-Fi)
+
+Expo Go에서는 AR 대신 확인용 화면이 떠요: 서버 주소, 계정(`게스트12345678 (게스트)`), 게임 설정 버전·출처, 기본 무기. 앱을 껐다 켜도 같은 게스트 닉네임이 나오면 토큰 저장·refresh가 제대로 되는 거예요.
+
+- Expo Go는 최신 Expo SDK 하나만 열 수 있어요. Expo Go가 SDK 58보다 새 버전만 지원하게 되면 그때는 SDK를 올리거나 개발 빌드로 확인해요
+- AR 전투 화면은 Expo Go에 ViroReact가 없어서 안 열려요. 개발 빌드나 Android 에뮬레이터에서 확인해요
+
+---
+
 ## 앱 개발 빌드 (iPhone)
 
 Expo SDK 58 + ViroReact 3.5.1이에요 (근거는 `CLAUDE.md` "버전 기록"). ViroReact는 네이티브 모듈이라 **Expo Go로는 열리지 않고**, 아래 개발 빌드를 설치해야 해요. AR은 실기기에서만 돼요.
@@ -103,7 +123,7 @@ npx expo start --dev-client
 - `.env`를 바꾸면 개발 서버만 다시 켜면 돼요 (다시 빌드할 필요 없음)
 - iPhone에서 서버에 안 붙으면 Windows 방화벽에서 8080 포트(Java)를 허용해요. 붙지 않아도 게임은 기본값으로 돌아가요
 - `--tunnel`로 붙은 경우엔 iPhone이 PC의 LAN IP에 닿지 않을 수 있어요. 같은 Wi-Fi에서 확인해요
-- 설정 저장에 `@react-native-async-storage/async-storage`(네이티브 패키지)를 써요. 이 패키지가 들어가기 전에 만든 개발 빌드가 있다면 2번부터 다시 빌드해요
+- 설정 저장에 `@react-native-async-storage/async-storage`, 계정 토큰 저장에 `expo-secure-store`(둘 다 네이티브 패키지)를 써요. 이 패키지들이 들어가기 전에 만든 개발 빌드가 있다면 **2번부터 다시 빌드**해야 해요. 안 그러면 앱이 켜지자마자 멈춰요
 - `.env`는 PC의 개발 서버(Metro)만 읽어요. 나중에 EAS에서 JS까지 넣어 빌드(preview·출시)할 때는 `eas.json`이나 EAS 환경변수에 주소를 따로 넣고, 서버는 https여야 해요
 
 ### 4. 화면 확인
@@ -126,7 +146,7 @@ npx expo start --dev-client
 
 ```bash
 npx tsc --noEmit    # 타입 검사
-npm test            # 게임 코어·설정 테스트
+npm test            # 게임 코어·설정·세션 테스트
 npx expo-doctor     # 패키지 버전·설정 점검
 ```
 

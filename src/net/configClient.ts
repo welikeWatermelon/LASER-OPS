@@ -1,5 +1,7 @@
 import { type GameConfig, MIN_SERVER_CONFIG_VERSION, parseGameConfig } from '@/game/gameConfig';
 
+import { joinUrl } from './apiBaseUrl';
+
 export type FetchConfigResult =
   | { kind: 'updated'; config: GameConfig; etag: string | null }
   | { kind: 'not-modified' }
@@ -28,7 +30,7 @@ export async function fetchGameConfig(
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (etag) headers['If-None-Match'] = etag;
 
-    const response = await fetchFn(`${baseUrl.replace(/\/+$/, '')}/config/game`, {
+    const response = await fetchFn(joinUrl(baseUrl, '/config/game'), {
       headers,
       signal: controller.signal,
     });

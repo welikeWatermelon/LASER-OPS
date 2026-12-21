@@ -3,7 +3,10 @@
     "name": "LASER OPS",
     "slug": "laser-ops",
     "version": "1.0.0",
-    "platforms": ["ios", "android"],
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "orientation": "landscape",
     "icon": "./assets/images/icon.png",
     "scheme": "laserops",
@@ -45,6 +48,12 @@
           "android": {
             "xRMode": "AR"
           }
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
         }
       ]
     ],
