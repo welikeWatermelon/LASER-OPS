@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { HudThemeProvider } from '@/features/ui/hudTheme';
 import { BattleDirector } from '@/game/battleDirector';
@@ -8,6 +8,8 @@ import { StoryRun, WAVE_INTRO_MS } from '@/game/storyRun';
 import type { StageDef } from '@/game/storyStages';
 import { COUNTDOWN_MS, TimeAttackRun } from '@/game/timeAttack';
 import type { EnemyStats, Vec3, WeaponStats } from '@/game/types';
+
+import * as Haptics from 'expo-haptics';
 
 import { BattleHudV2, type BattleGame } from '../BattleHudV2';
 
@@ -43,17 +45,46 @@ function makeGame(kind: 'ranking' | 'story'): BattleGame {
 
 const forward = { current: [0, 1, 0] as Vec3 };
 
+/** 프레임 루프를 테스트가 한 프레임씩 돌린다 */
+let frames: FrameRequestCallback[] = [];
+async function step(ms: number) {
+  clock += ms;
+  const run = frames;
+  frames = [];
+  await act(async () => {
+    run.forEach((cb) => cb(clock));
+  });
+}
+
 beforeEach(() => {
   clock = 0;
-  jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 0);
+  frames = [];
+  jest.useFakeTimers();
+  jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+  (Haptics.impactAsync as jest.Mock).mockClear();
 });
 
-async function renderHud(game: BattleGame, stage?: StageDef) {
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+async function renderHud(game: BattleGame, stage?: StageDef, onEnd: (g: BattleGame) => void = () => {}) {
   return await render(
     <HudThemeProvider>
-      <BattleHudV2 game={game} stage={stage} forward={forward} dragHandlers={{}} onEnd={() => {}} clock={now} />
+      <BattleHudV2 game={game} stage={stage} forward={forward} dragHandlers={{}} onEnd={onEnd} clock={now} />
     </HudThemeProvider>,
   );
+}
+
+/** 처음 바라본 방향(북쪽)에 있는 적을 정면으로 */
+function lookAt(game: BattleGame) {
+  const p = game.director.positionOf(game.director.visibleEnemies[0]);
+  const n = Math.hypot(...p);
+  forward.current = [p[0] / n, p[1] / n, p[2] / n];
 }
 
 test('랭킹: 남은 시간·점수·탄약·FIRE·AIM·장전·일시정지가 보인다', async () => {
@@ -100,4 +131,65 @@ test('탄약이 5발 이하면 LOW AMMO, 장전 중이면 RELOADING과 FIRE 자�
   );
   expect(screen.getByText('RELOADING')).toBeTruthy();
   expect(screen.getByText('장전 중')).toBeTruthy();
+});
+
+test('랭킹: FIRE를 누르고 있으면 적을 맞혀 처치 ✕ + 데미지 숫자 + 점수, 진동은 발사 light·처치 medium', async () => {
+  const game = makeGame('ranking');
+  clock = COUNTDOWN_MS;
+  await renderHud(game);
+  await step(16);
+  lookAt(game);
+  await fireEvent(screen.getByLabelText('발사'), 'pressIn');
+  await step(16);
+  expect(game.run.current.kills).toBe(1);
+  expect(screen.getByText('+100')).toBeTruthy();
+  // 데미지 숫자 100 + 점수 100
+  expect(screen.getAllByText('100').length).toBeGreaterThanOrEqual(2);
+  const styles = (Haptics.impactAsync as jest.Mock).mock.calls.map((c) => c[0]);
+  expect(styles).toContain('l');
+  expect(styles).toContain('m');
+  expect(screen.getByText(/^COMBO|^처치/)).toBeTruthy();
+});
+
+test('시간이 끝나면 onEnd를 한 번만 부른다', async () => {
+  const game = makeGame('ranking');
+  const onEnd = jest.fn();
+  clock = COUNTDOWN_MS;
+  await renderHud(game, undefined, onEnd);
+  await step(16);
+  await step(60_000);
+  await step(16);
+  await step(16);
+  await act(async () => {
+    jest.advanceTimersByTime(1_000);
+  });
+  expect(onEnd).toHaveBeenCalledTimes(1);
+});
+
+test('적의 공격: 조준당함 띠(저격형) → 피격 heavy 진동, 띠는 사격과 함께 끝', async () => {
+  const SENTRY: EnemyStats = { code: 'RANGED', name: '센트리 건', hp: 100, radiusM: 0.3, role: 'RANGED', stopDistanceM: 4.8, attackEveryMs: 2_000, attackDamage: 15, attackWarnMs: 1_000 };
+  let ids = 0;
+  const core = new GameCore(GUN, () => `s${++ids}`);
+  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  core.connect(authority);
+  const stage: StageDef = { ...STAGE, code: '1-2', waves: [{ enemies: [{ code: 'RANGED', count: 1 }] }] };
+  const run = new StoryRun(stage, 3, 'P17', 0);
+  const director = new BattleDirector(core, authority, run, {
+    enemyStats: [SENTRY],
+    spawn: { kind: 'waves', waveSpec: () => run.waveEnemies() },
+    originHeading: 0,
+    random: () => 0.5,
+    newId: () => `e${++ids}`,
+    now,
+  });
+  forward.current = [0, 1, 0];
+  clock = WAVE_INTRO_MS;
+  await renderHud({ core, director, run, startedAt: 0 }, stage);
+  await step(16); // 나타나서 그 자리에서 공격 준비 (4.8m)
+  await step(1_100); // 공격 1초 전 → 경고
+  expect(screen.getByText(/^조준당함 · /)).toBeTruthy();
+  await step(1_000); // 사격
+  expect((Haptics.impactAsync as jest.Mock).mock.calls.map((c) => c[0])).toContain('h');
+  expect(screen.queryByText(/^조준당함 · /)).toBeNull();
+  expect(run.current.hp).toBe(85);
 });

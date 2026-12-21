@@ -11,15 +11,18 @@ import { project, sideOf } from '@/game/lookSpace';
 import type { StageDef } from '@/game/storyStages';
 import { PLAYER_MAX_HP } from '@/game/storyStages';
 import { StoryRun } from '@/game/storyRun';
-import { COMBO_WINDOW_MS, comboBonusPercent, TimeAttackRun } from '@/game/timeAttack';
+import { COMBO_WINDOW_MS, comboBonusPercent, STUN_MS, TIME_LIMIT_MS, TimeAttackRun } from '@/game/timeAttack';
 import type { Vec3 } from '@/game/types';
 
 import { EnemyShape } from './EnemyShape';
 import { Bar, GunSilhouette, HitMarker, HudText, HurtArc, LaserLine, OffscreenMarker, PauseIcon, ProgressRing, ReloadIcon, Reticle } from './hudV2Parts';
 
-/** 화면 가로 시야각 (평소·정조준). 명중 판정과는 무관, 그리기만 */
+/**
+ * 화면 가로 시야각. 명중 판정과는 무관, 그리기만.
+ * 정조준(AIM)은 총 자세와 조준점만 바꾸고 시야는 그대로 둔다. 카메라 영상은 확대되지 않는데
+ * 적만 확대해 그리면 폰을 돌릴 때 적이 배경보다 빠르게 미끄러지기 때문이다 (카메라 zoom은 기기에서 값을 맞춘 뒤)
+ */
 export const HFOV_DEG = 60;
-export const AIM_HFOV_DEG = 42;
 /** 화면 갱신 간격. 시간·발사는 매 프레임 처리하고 다시 그리기만 30Hz로 줄인다 */
 const RENDER_INTERVAL_MS = 33;
 
@@ -53,7 +56,7 @@ export type BattleGame = {
   startedAt: number;
 };
 
-type Floater = { id: number; position: Vec3; text: string; color: 'text' | 'accent'; until: number };
+type Floater = { id: number; position: Vec3; text: string; color: 'text' | 'accent'; startedAt: number; durationMs: number; dy: number };
 
 /**
  * 전투 HUD v2 (dev/orders/002 2·3번). 시안 "v2 · 흰색 실사 FPS" 01·04·07의 배치·크기.
@@ -95,11 +98,20 @@ export function BattleHudV2({
     enemyHitAt: new Map<string, number>(),
     floaters: [] as Floater[],
     nextFloaterId: 1,
+    lastFireAt: -Infinity,
     aimedUntil: 0,
     aimedFrom: null as { enemyId: string; position: Vec3 } | null,
     wasReloading: false,
   });
   const coreState = useSyncExternalStore(core.subscribe, core.getState);
+  // 남은 타이머 정리 (진동·결과 넘기기)
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(
+    () => () => {
+      timers.current.forEach(clearTimeout);
+    },
+    [],
+  );
   const prevScore = useRef(run instanceof TimeAttackRun ? run.current.score : 0);
 
   // 연출 사건 → 화면·진동 (명세 3번 표)
@@ -108,34 +120,40 @@ export function BattleHudV2({
       const now = clock();
       const f = fx.current;
       if (event.kind === 'hit') {
-        f.enemyHitAt.set(event.enemyId, now);
-        f.floaters.push({ id: f.nextFloaterId++, position: event.position, text: `${event.damage}`, color: 'text', until: now + FEEDBACK.floatMs });
+        f.floaters.push({ id: f.nextFloaterId++, position: event.position, text: `${event.damage}`, color: 'text', startedAt: now, durationMs: FEEDBACK.floatMs, dy: 0 });
         if (event.killed) {
+          f.enemyHitAt.delete(event.enemyId);
           f.killUntil = now + FEEDBACK.killMarkMs;
           if (run instanceof TimeAttackRun) {
             const gained = run.current.score - prevScore.current;
             prevScore.current = run.current.score;
-            if (gained > 0) f.floaters.push({ id: f.nextFloaterId++, position: event.position, text: `+${gained}`, color: 'accent', until: now + FEEDBACK.floatMs + 250 });
+            // 점수는 데미지 숫자 아래에서 조금 더 오래 (겹치지 않게)
+            if (gained > 0) f.floaters.push({ id: f.nextFloaterId++, position: event.position, text: `+${gained}`, color: 'accent', startedAt: now, durationMs: FEEDBACK.floatMs + 250, dy: 26 });
           }
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         } else {
+          f.enemyHitAt.set(event.enemyId, now);
           f.hitUntil = now + FEEDBACK.hitMarkMs;
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          // 같은 순간의 발사 진동과 겹치면 한 번만 (발사 light = 명중 light)
+          if (now - f.lastFireAt > 20) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         }
       } else if (event.kind === 'attack') {
         f.hurtUntil = now + FEEDBACK.hurtMs;
         f.hurtAt = event.position;
+        // 저격형이 쏘았으면 조준당함 띠도 끝
+        if (f.aimedFrom?.enemyId === event.enemyId) f.aimedUntil = now;
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
       } else if (event.kind === 'aimed' && event.role === 'RANGED') {
-        const enemy = director.visibleEnemies.find((e) => e.id === event.enemyId);
-        f.aimedUntil = now + Math.max(FEEDBACK.aimedMinMs, enemy?.behavior.attackWarnMs ?? 0);
+        // 띠는 사격(attack)이 오면 끊긴다. 그 전에 적이 쓰러지거나 하면 최대 1.2초 (시안 센트리 건 레이저 길이)
+        f.aimedUntil = now + FEEDBACK.aimedMinMs;
         f.aimedFrom = { enemyId: event.enemyId, position: event.position };
         // light 2번
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), 120);
+        timers.current.push(setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), 120));
       }
     });
   }, [director, run, clock]);
+
 
   // 매 프레임: 시간 흐르기 → 누르고 있으면 발사 → (30Hz로) 다시 그리기
   useEffect(() => {
@@ -144,6 +162,8 @@ export function BattleHudV2({
       const now = clock();
       director.tick(now);
       const f = fx.current;
+      // 발사 시각은 fire 전에 적는다: 명중 사건이 fire 안에서 바로 오기 때문 (진동 두 번 방지)
+      if (firing.current) f.lastFireAt = now;
       if (firing.current && director.fire(forward.current)) {
         f.muzzleUntil = now + FEEDBACK.muzzleMs;
         f.recoilUntil = now + FEEDBACK.recoilMs;
@@ -154,12 +174,12 @@ export function BattleHudV2({
       const reloadingNow = state.reloadingUntil !== null && now < state.reloadingUntil;
       if (f.wasReloading && !reloadingNow) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       f.wasReloading = reloadingNow;
-      f.floaters = f.floaters.filter((x) => x.until > now);
+      f.floaters = f.floaters.filter((x) => now - x.startedAt < x.durationMs);
       const { status } = run.current;
       if (status !== 'PLAYING' && status !== 'COUNTDOWN' && !ended.current) {
         ended.current = true;
         // 마지막 명중·피격이 보이게 잠깐 뒤에 결과로
-        setTimeout(() => onEnd(game), 700);
+        timers.current.push(setTimeout(() => onEnd(game), 700));
       }
       if (now - lastRenderAt.current >= RENDER_INTERVAL_MS) {
         lastRenderAt.current = now;
@@ -177,7 +197,7 @@ export function BattleHudV2({
   const current = run.current;
   const timeAttack = run instanceof TimeAttackRun ? run : null;
   const story = run instanceof StoryRun ? run : null;
-  const hfov = aiming ? AIM_HFOV_DEG : HFOV_DEG;
+  const hfov = HFOV_DEG;
   const cx = width / 2;
   const cy = height / 2;
   const left = Math.max(SAFE_SIDE, insets.left) + 6;
@@ -199,7 +219,7 @@ export function BattleHudV2({
 
   // 경직 (랭킹)·피격
   const stunned = timeAttack?.current.stunnedUntil != null && now < timeAttack.current.stunnedUntil;
-  const stunProgress = stunned ? (timeAttack!.current.stunnedUntil! - now) / 1_000 : 0;
+  const stunProgress = stunned ? (timeAttack!.current.stunnedUntil! - now) / STUN_MS : 0;
   const hurt = now < fxNow.hurtUntil;
   const hurtProj = hurt ? project(fxNow.hurtAt, f, width, height, hfov) : null;
   const hurtAngle = hurtProj ? (hurtProj.onScreen ? Math.atan2(hurtProj.y - cy, hurtProj.x - cx) : hurtProj.edgeAngle) : 0;
@@ -241,9 +261,13 @@ export function BattleHudV2({
 
   const remainingMs = timeAttack ? timeAttack.remainingMs(now) : 0;
   const remainingText = timeAttack ? `${Math.floor(Math.ceil(remainingMs / 1000) / 60)}:${String(Math.ceil(remainingMs / 1000) % 60).padStart(2, '0')}` : '';
+  // 탄약 칸: 시안은 칸 4 + 간격 2. FIRE 위(작은 화면 세로 375pt 포함)까지만 쓰도록 칸을 줄인다
   const segments = Math.max(1, weapon.magazineSize);
-  const segH = segments > 20 ? 3 : 4;
-  const segGap = segments > 20 ? 1 : 2;
+  const fireTop = height - (bottom + 85 + 84);
+  const ammoColumnMax = fireTop - 68 - 28 - 16 - 8; // 숫자 줄·무기 이름·여백
+  const segPitch = Math.max(2, Math.min(6, Math.floor(ammoColumnMax / segments)));
+  const segH = segPitch >= 6 ? 4 : segPitch - 1;
+  const segGap = segPitch - segH;
 
   return (
     <View style={StyleSheet.absoluteFill} {...dragHandlers}>
@@ -272,9 +296,9 @@ export function BattleHudV2({
       {fxNow.floaters.map((x) => {
         const p = project(x.position, f, width, height, hfov);
         if (!p.onScreen) return null;
-        const t = 1 - (x.until - now) / FEEDBACK.floatMs;
+        const t = (now - x.startedAt) / x.durationMs;
         return (
-          <View key={x.id} pointerEvents="none" style={[styles.abs, { left: p.x + 18, top: p.y - 30 - t * 22, opacity: Math.max(0, 1 - Math.max(0, t - 0.6) / 0.4) }]}>
+          <View key={x.id} pointerEvents="none" style={[styles.abs, { left: p.x + 18, top: p.y - 30 + x.dy - t * 22, opacity: Math.max(0, 1 - Math.max(0, t - 0.6) / 0.4) }]}>
             <HudText theme={theme} size={x.color === 'accent' ? 20 : 22} color={x.color === 'accent' ? theme.accent : theme.text}>
               {x.text}
             </HudText>
@@ -318,7 +342,7 @@ export function BattleHudV2({
       {timeAttack && timeAttack.current.status === 'COUNTDOWN' && (
         <View pointerEvents="none" style={[styles.abs, styles.center, { left: 0, right: 0, top: height * 0.18 }]}>
           <HudText theme={theme} size={96}>{Math.max(1, Math.ceil((timeAttack.playStartsAt - now) / 1000))}</HudText>
-          <HudText theme={theme} size={16} weight="semibold">60초 동안 최대한 많이 잡으세요 · 연속 처치 콤보</HudText>
+          <HudText theme={theme} size={16} weight="semibold">{`${TIME_LIMIT_MS / 1000}초 동안 최대한 많이 잡으세요 · 연속 처치 콤보`}</HudText>
         </View>
       )}
       {story && waveIntro && current.status === 'PLAYING' && (
@@ -350,7 +374,7 @@ export function BattleHudV2({
           <HudText theme={theme} size={38} color={remainingMs <= 10_000 && timeAttack.current.status === 'PLAYING' ? theme.danger : theme.text} style={{ letterSpacing: 1, lineHeight: 40 }}>
             {remainingText}
           </HudText>
-          <Bar theme={theme} width={160} height={3} ratio={remainingMs / 60_000} color={theme.text} />
+          <Bar theme={theme} width={160} height={3} ratio={remainingMs / TIME_LIMIT_MS} color={theme.text} />
         </View>
       )}
       {story && (
@@ -409,7 +433,9 @@ export function BattleHudV2({
             <View key={i} style={{ width: 12, height: segH, backgroundColor: i < ammo && !reloading ? (lowAmmo ? theme.accent : theme.text) : theme.empty }} />
           ))}
         </View>
-        <HudText theme={theme} size={12} weight="semibold" style={{ letterSpacing: 1 }}>{weapon.name}</HudText>
+        <HudText theme={theme} size={12} weight="semibold" numberOfLines={1} style={{ letterSpacing: 1, maxWidth: 60, textAlign: 'right' }}>
+          {weapon.name}
+        </HudText>
       </View>
 
       {/* 왼쪽 엄지: AIM (누를 때마다 정조준 켜고 끄기) */}
@@ -513,13 +539,14 @@ function EnemyMarkerV2({
     const t = Math.min((width / 2 - margin) / Math.max(1e-6, Math.abs(cos)), (height / 2 - margin) / Math.max(1e-6, Math.abs(sin)));
     return (
       <View pointerEvents="none" style={[styles.abs, { left: width / 2 + cos * t - 30, top: height / 2 + sin * t - 10 }]}>
-        <OffscreenMarker theme={theme} angle={p.edgeAngle} distanceM={enemy.distance} />
+        <OffscreenMarker theme={theme} angle={p.edgeAngle} distanceM={enemy.distance} attacking={enemy.distance <= stopDistanceM} />
       </View>
     );
   }
 
   const size = Math.max(28, Math.min(role === 'BOSS' ? 320 : 220, enemy.radius * 2 * p.pxPerMeter));
-  const color = targeted || charging ? theme.danger : theme.id === 'v2' ? '#1C1E20' : theme.text;
+  // v2: 어두운 방에서도 윤곽이 보이게 옅은 흰 테두리. 조준·공격 직전엔 빨강
+  const color = targeted || charging ? theme.danger : theme.id === 'v2' ? 'rgba(255, 255, 255, 0.55)' : theme.text;
   return (
     <View pointerEvents="none" style={[styles.abs, { left: p.x - size / 2, top: p.y - size / 2, width: size, height: size, alignItems: 'center' }]}>
       {showHp && role !== 'BOSS' && (

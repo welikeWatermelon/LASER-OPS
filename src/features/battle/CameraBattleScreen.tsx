@@ -373,5 +373,4 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(61, 255, 122, 0.12)',
   },
   topRight: { position: 'absolute', alignItems: 'flex-end', gap: 4 },
-  enemy: { position: 'absolute', alignItems: 'center' },
 });

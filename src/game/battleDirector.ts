@@ -13,7 +13,8 @@ export type BattleRun = {
   waveReadyAt(): number;
   fired(shotId: string): void;
   hit(shotId: string, killed: boolean, now: number, enemyCode?: string): void;
-  damaged(amount: number, now: number): void;
+  /** 피해를 받음. false를 돌려주면 적용 안 됨(예: 경직 면역) → 피격 연출도 안 한다 */
+  damaged(amount: number, now: number): void | boolean;
   /** 시간 흐름 (타임어택: 카운트다운·제한 시간) */
   tick?(now: number): void;
   /** 쏠 수 있나 (타임어택: 경직 중이면 못 쏨). 없으면 진행 중일 때 항상 */
@@ -218,8 +219,7 @@ export class BattleDirector {
       } else if (now >= enemy.nextAttackAt) {
         enemy.nextAttackAt = now + attackEveryMs;
         // 피해 0인 적은 위협만 한다 (랭킹 경직도 없음)
-        if (attackDamage > 0) {
-          this.run.damaged(attackDamage, now);
+        if (attackDamage > 0 && this.run.damaged(attackDamage, now) !== false) {
           this.dispatch({ kind: 'attack', enemyId: enemy.id, role: enemy.behavior.role, damage: attackDamage, position: this.positionOf(enemy), at: now });
         }
         if (this.run.current.status !== 'PLAYING') break;

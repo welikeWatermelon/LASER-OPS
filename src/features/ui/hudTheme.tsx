@@ -1,6 +1,6 @@
 import { BarlowCondensed_600SemiBold, BarlowCondensed_700Bold, useFonts } from '@expo-google-fonts/barlow-condensed';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, type TextStyle } from 'react-native';
 
 /**
@@ -46,11 +46,12 @@ export type HudTheme = {
   /** 피격 때 가장자리 */
   hurtEdge: string;
   /** 숫자·영문 글꼴 (불러오기 전에는 시스템 글꼴) */
-  numberFont: { semibold: string; bold: string };
+  /** custom: 굵기별 글꼴 파일(Barlow). 시스템 글꼴이면 fontWeight로 굵기를 준다 */
+  numberFont: { semibold: string; bold: string; custom?: boolean };
 };
 
 /** Barlow Condensed (expo-font로 불러옴, _layout.tsx). 이름은 @expo-google-fonts/barlow-condensed와 같아야 한다 */
-export const BARLOW = { semibold: 'BarlowCondensed_600SemiBold', bold: 'BarlowCondensed_700Bold' } as const;
+export const BARLOW = { semibold: 'BarlowCondensed_600SemiBold', bold: 'BarlowCondensed_700Bold', custom: true } as const;
 const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) as string;
 
 export const HUD_THEMES: Record<HudThemeId, HudTheme> = {
@@ -112,11 +113,13 @@ export function HudThemeProvider({ children }: { children: ReactNode }) {
   const [id, setId] = useState<HudThemeId>(DEFAULT_HUD_THEME);
   // 숫자 글꼴: 불러오는 동안·실패해도 화면은 그대로 (시스템 글꼴)
   const [fontsLoaded] = useFonts({ BarlowCondensed_600SemiBold, BarlowCondensed_700Bold });
+  // 저장값을 읽기 전에 사용자가 고르면 그 선택이 이긴다
+  const userChosen = useRef(false);
   useEffect(() => {
     let alive = true;
     AsyncStorage.getItem(STORAGE_KEY)
       .then((saved) => {
-        if (alive && isHudThemeId(saved)) setId(saved);
+        if (alive && !userChosen.current && isHudThemeId(saved)) setId(saved);
       })
       .catch(() => {});
     return () => {
@@ -124,6 +127,7 @@ export function HudThemeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const setTheme = useCallback((next: HudThemeId) => {
+    userChosen.current = true;
     setId(next);
     AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});
   }, []);

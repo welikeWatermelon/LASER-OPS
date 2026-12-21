@@ -175,10 +175,11 @@ export class TimeAttackRun {
   }
 
   /** 맞음: 1초 경직 (HP·게임 오버 없음). 경직 중이거나 풀린 직후 0.5초 안에 맞으면 늘어나지 않는다 */
-  damaged(_amount: number, now: number) {
-    if (this.state.status !== 'PLAYING' || now < this.stunImmuneUntil) return;
+  damaged(_amount: number, now: number): boolean {
+    if (this.state.status !== 'PLAYING' || now < this.stunImmuneUntil) return false;
     this.state = { ...this.state, stunnedUntil: now + STUN_MS };
     this.stunImmuneUntil = now + STUN_MS + STUN_GRACE_MS;
+    return true;
   }
 
   /** 그만두기: 바로 끝내고 기록은 내지 않는다 */

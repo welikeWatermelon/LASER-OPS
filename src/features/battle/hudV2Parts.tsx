@@ -24,7 +24,14 @@ export function HudText({ theme, size, weight = 'bold', color, style, children, 
     <Text
       {...rest}
       style={[
-        { color: color ?? theme.text, fontSize: size, fontFamily: theme.numberFont[weight], fontWeight: weight === 'bold' ? '700' : '600', ...theme.textShadow },
+        {
+          color: color ?? theme.text,
+          fontSize: size,
+          fontFamily: theme.numberFont[weight],
+          // 글꼴 파일 자체가 굵기를 가지면(Barlow 600·700) fontWeight를 주지 않는다 (Android에서 가짜 굵기·대체 글꼴 방지)
+          ...(theme.numberFont.custom ? null : { fontWeight: weight === 'bold' ? ('700' as const) : ('600' as const) }),
+          ...theme.textShadow,
+        },
         theme.panel ? { backgroundColor: theme.panel, paddingHorizontal: 4 } : null,
         ...(Array.isArray(style) ? style : [style]),
       ]}
@@ -86,13 +93,13 @@ export function HurtArc({ theme, angle }: { theme: HudTheme; angle: number }) {
   );
 }
 
-/** 화면 밖 적: 빨간 삼각형 + 거리. angle 방향을 가리킨다 */
-export function OffscreenMarker({ theme, angle, distanceM }: { theme: HudTheme; angle: number; distanceM: number }) {
+/** 화면 밖 적: 삼각형 + 거리. angle 방향을 가리킨다. 멈춰서 공격 중인 적은 빨강 */
+export function OffscreenMarker({ theme, angle, distanceM, attacking }: { theme: HudTheme; angle: number; distanceM: number; attacking: boolean }) {
   return (
     <View style={styles.offscreen}>
       <View style={{ transform: [{ rotate: `${angle}rad` }] }}>
         <Svg width={18} height={18} viewBox="0 0 14 18">
-          <Path d="M0 0 L14 9 L0 18 Z" fill={theme.danger} stroke="rgba(0,0,0,0.5)" />
+          <Path d="M0 0 L14 9 L0 18 Z" fill={attacking ? theme.danger : theme.text} stroke="rgba(0,0,0,0.5)" />
         </Svg>
       </View>
       <HudText theme={theme} size={13} weight="semibold">{`${distanceM.toFixed(1)}m`}</HudText>

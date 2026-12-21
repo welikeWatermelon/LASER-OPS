@@ -47,7 +47,7 @@ export function EnemyShape({ role, size, color, charging, theme }: { role: Enemy
                 borderTopWidth: size * 0.72,
                 borderLeftColor: 'transparent',
                 borderRightColor: 'transparent',
-                borderTopColor: real ? fill : color,
+                borderTopColor: real && color !== theme?.danger ? fill : color,
               },
             ]}
           />
