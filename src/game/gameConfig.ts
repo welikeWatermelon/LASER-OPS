@@ -28,6 +28,7 @@ const isPositiveNumber = (value: unknown): value is number =>
 
 /** 결과 제출(랭킹·스토리)과 FIRE가 이 모양만 받는다 (game-config.md 값 규칙) */
 const WEAPON_CODE = /^[A-Z0-9_]{1,32}$/;
+const MAX_POINTS = 100_000;
 
 function parseWeapon(raw: unknown): WeaponStats | null {
   if (!isRecord(raw)) return null;
@@ -46,9 +47,12 @@ function parseWeapon(raw: unknown): WeaponStats | null {
 
 function parseEnemy(raw: unknown): EnemyStats | null {
   if (!isRecord(raw)) return null;
-  const { code, name, hp, radiusM } = raw;
-  if (!isText(code) || !isText(name) || !isPositiveInt(hp) || !isPositiveNumber(radiusM)) return null;
-  return { code, name, hp, radiusM };
+  const { code, name, hp, radiusM, points } = raw;
+  // 적 code도 무기와 같은 모양 (랭킹 처치 목록이 이 모양만 받는다)
+  if (!isText(code) || !WEAPON_CODE.test(code) || !isText(name) || !isPositiveInt(hp) || !isPositiveNumber(radiusM)) return null;
+  if (points === undefined) return { code, name, hp, radiusM };
+  if (!isPositiveInt(points) || points > MAX_POINTS) return null;
+  return { code, name, hp, radiusM, points };
 }
 
 function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[] | null {

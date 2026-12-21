@@ -6,7 +6,7 @@ const memory = () => {
   return { getItem: async (k: string) => map.get(k) ?? null, setItem: async (k: string, v: string) => void map.set(k, v) };
 };
 const run = (id: string): RankingRunInput => ({
-  runId: id, configVersion: 1, weaponCode: 'BASIC', bestWave: 3, score: 100, playMs: 90_000, shots: 30, kills: 10, waveDurationsMs: [20_000, 20_000, 20_000],
+  runId: id, configVersion: 1, weaponCode: 'BASIC', score: 100, shots: 30, hits: 3, kills: [{ atMs: 5_000, enemyCode: 'DUMMY' }],
 });
 
 describe('RankingQueue', () => {
@@ -16,7 +16,7 @@ describe('RankingQueue', () => {
     const q = new RankingQueue(memory(), async (r) => {
       if (offline) return { kind: 'unreachable', reason: '오프라인' };
       sent.push(r.runId);
-      return { kind: 'ok', value: { runId: r.runId, bestWave: r.bestWave, score: r.score } };
+      return { kind: 'ok', value: { runId: r.runId, score: r.score, kills: r.kills.length } };
     });
     await q.add('u', run('a'));
     await q.add('u', run('a'));
@@ -33,7 +33,7 @@ describe('RankingQueue', () => {
     const q = new RankingQueue(memory(), async (r) => {
       sent.push(r.runId);
       if (r.runId === 'bad') return { kind: 'rejected', status: 400, code: 'BAD_REQUEST' };
-      return { kind: 'ok', value: { runId: r.runId, bestWave: r.bestWave, score: r.score } };
+      return { kind: 'ok', value: { runId: r.runId, score: r.score, kills: r.kills.length } };
     });
     await q.add('other', run('x'));
     await q.add('u', run('bad'));
@@ -44,11 +44,11 @@ describe('RankingQueue', () => {
     expect(report.remaining).toBe(0);
   });
 
-  it('넘치면 깬 웨이브가 가장 낮은 기록(같으면 오래된 것)부터 버린다', async () => {
+  it('넘치면 점수가 가장 낮은 기록(같으면 오래된 것)부터 버린다', async () => {
     const q = new RankingQueue(memory(), async () => ({ kind: 'unreachable', reason: 'x' }));
-    await q.add('u', { ...run('best-old'), bestWave: 30 });
-    await q.add('u', { ...run('low'), bestWave: 1 });
-    for (let i = 0; i < 99; i++) await q.add('u', { ...run(`m${i}`), bestWave: 5 });
+    await q.add('u', { ...run('best-old'), score: 3000 });
+    await q.add('u', { ...run('low'), score: 10 });
+    for (let i = 0; i < 99; i++) await q.add('u', { ...run(`m${i}`), score: 500 });
     const ids = (await q.pending()).map((x) => x.result.runId);
     expect(ids).toHaveLength(100);
     expect(ids).toContain('best-old');

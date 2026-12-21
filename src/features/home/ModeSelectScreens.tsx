@@ -33,7 +33,7 @@ export function SingleModeScreen() {
   return (
     <ModeSelect code="SINGLE // MODE SELECT" title="싱글">
       <ModeCard code="STORY" title="스토리" lines={['스테이지를 깨며 다음이 열려요', '별 3개에 도전']} onPress={() => router.push('/story')} />
-      <ModeCard code="RANKING" title="랭킹" lines={['끝없는 웨이브에서 버티기', '전체·주간 순위']} onPress={() => router.push('/ranking')} />
+      <ModeCard code="RANKING" title="랭킹" lines={['60초 안에 최대한 많이 잡기', '콤보로 점수 올려 전체·주간 순위 경쟁']} onPress={() => router.push('/ranking')} />
     </ModeSelect>
   );
 }

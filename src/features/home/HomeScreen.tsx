@@ -48,7 +48,7 @@ export function HomeScreen() {
       </View>
 
       <View style={styles.modes}>
-        <ModeCard code="SINGLE" title="싱글" lines={['스토리 · 스테이지 클리어', '랭킹 · 무한 웨이브']} onPress={() => router.push('/single')} />
+        <ModeCard code="SINGLE" title="싱글" lines={['스토리 · 스테이지 클리어', '랭킹 · 60초 타임어택']} onPress={() => router.push('/single')} />
         <ModeCard code="MULTI" title="멀티" lines={['1:1 대결 · 내기 한 판', '팀전 · 준비 중']} onPress={() => router.push('/multi')} />
       </View>
 
