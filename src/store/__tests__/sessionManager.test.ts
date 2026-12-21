@@ -178,19 +178,63 @@ describe('게스트 세션 (docs/contracts/auth.md)', () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 
-  test('보안 저장소가 실패해도 이번 실행은 로그인 상태로 이어간다', async () => {
+  test('보안 저장소를 읽지 못하면(잠금 상태 등) 게스트를 새로 만들지 않는다 (저장된 계정 보호)', async () => {
+    const api = fakeApi();
     const storage: SecureStorage = {
       getItemAsync: async () => {
         throw new Error('keychain locked');
       },
-      setItemAsync: async () => {
-        throw new Error('keychain locked');
-      },
+      setItemAsync: async () => {},
       deleteItemAsync: async () => {},
     };
-    const manager = new SessionManager(fakeApi(), storage, () => NOW);
+    const state = await new SessionManager(api, storage, () => NOW).start();
 
-    expect((await manager.start()).status).toBe('signed-in');
-    expect(await manager.getAccessToken()).toBe('access-1');
+    expect(state).toEqual({ status: 'offline', reason: '보안 저장소를 읽지 못함', hasSavedAccount: true });
+    expect(api.startGuest).not.toHaveBeenCalled();
+  });
+
+  test('저장소에 쓰지 못해도 다음 refresh는 메모리의 최신 토큰으로 한다 (옛 토큰 재사용 방지)', async () => {
+    let now = NOW;
+    const api = fakeApi();
+    const storage = memoryStorage('r0');
+    storage.setItemAsync = async () => {
+      throw new Error('keychain write failed');
+    };
+    const manager = new SessionManager(api, storage, () => now);
+
+    await manager.start(); // r0 → refresh-1 (저장 실패)
+    now = NOW + 61 * 60_000;
+    await manager.getAccessToken(); // refresh-1로 해야 한다
+
+    expect(api.refresh.mock.calls.map((call) => call[0])).toEqual(['r0', 'refresh-1']);
+  });
+
+  test('늦게 도착한 옛 토큰의 401이 새로 받은 토큰을 버리지 않는다', async () => {
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage(), () => NOW);
+    await manager.start(); // access-1
+
+    // A: access-1로 401 → refresh로 access-2
+    await manager.withAccessToken(async (token) =>
+      token === 'access-1' ? { unauthorized: true, value: null } : { unauthorized: false, value: 'a' },
+    );
+    // B: 예전에 access-1로 보냈던 요청의 401이 늦게 도착 → access-2를 버리면 안 된다
+    const seen: string[] = [];
+    await manager.withAccessToken(async (token) => {
+      seen.push(token);
+      return { unauthorized: false, value: 'b' };
+    });
+
+    expect(seen).toEqual(['access-2']);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('refresh가 400(토큰 모양 오류)이면 토큰을 버리고 새 게스트로', async () => {
+    const api = fakeApi({ refresh: jest.fn(async () => rejected(400)) });
+    const storage = memoryStorage('x'.repeat(200));
+    const state = await new SessionManager(api, storage, () => NOW).start();
+
+    expect(state.status).toBe('signed-in');
+    expect(api.startGuest).toHaveBeenCalledTimes(1);
   });
 });

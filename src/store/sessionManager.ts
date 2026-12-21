@@ -7,6 +7,9 @@ export type SecureStorage = {
   deleteItemAsync(key: string): Promise<void>;
 };
 
+/** 보안 저장소를 읽지 못함 (잠금 상태 등). 토큰이 없는 것과 구분해야 한다 */
+const READ_FAILED = Symbol('read-failed');
+
 export const REFRESH_TOKEN_KEY = 'laserops.refreshToken';
 
 /** access token 만료 이만큼 전부터는 미리 새로 받는다 */
@@ -31,6 +34,8 @@ type Access = { token: string; expiresAt: number };
  */
 export class SessionManager {
   private access: Access | null = null;
+  /** 이번 실행에서 받은 최신 refresh token. 저장소 쓰기가 실패해도 옛 토큰을 다시 쓰지 않게 메모리에도 둔다 */
+  private refreshToken: string | null = null;
   private user: UserInfo | null = null;
   private inFlight: Promise<SessionState> | null = null;
 
@@ -62,7 +67,8 @@ export class SessionManager {
     const first = await call(token);
     if (!first.unauthorized) return first.value;
 
-    this.access = null;
+    // 그사이 다른 요청이 이미 새 토큰을 받았다면 그건 버리지 않는다
+    if (this.access?.token === token) this.access = null;
     const retryToken = await this.getAccessToken();
     if (!retryToken) return null;
     const second = await call(retryToken);
@@ -81,18 +87,25 @@ export class SessionManager {
   private async establish(): Promise<SessionState> {
     if (!this.api) return { status: 'no-server' };
 
-    const saved = await this.readSavedToken();
+    const saved = this.refreshToken ?? (await this.readSavedToken());
+    if (saved === READ_FAILED) {
+      // 저장소를 못 읽었다고 게스트를 새로 만들면 저장된 계정을 덮어쓴다. 다음에 다시 시도한다
+      return { status: 'offline', reason: '보안 저장소를 읽지 못함', hasSavedAccount: true };
+    }
     if (saved) {
       const refreshed = await this.api.refresh(saved);
       if (refreshed.kind === 'ok') return this.accept(refreshed.value);
       if (refreshed.kind === 'unreachable') {
         return { status: 'offline', reason: refreshed.reason, hasSavedAccount: true };
       }
-      // 401만 "이 토큰은 끝났다"는 뜻이다. 그 밖의 4xx(요청 제한 등)로 계정을 버리면 안 된다
-      if (refreshed.status !== 401) {
+      // 401은 "이 토큰은 끝났다", 400은 "토큰 모양이 잘못됐다"는 뜻이다.
+      // 그 밖의 4xx(요청 제한 등)로 계정을 버리면 안 된다
+      if (refreshed.status !== 401 && refreshed.status !== 400) {
         return { status: 'offline', reason: `HTTP ${refreshed.status}`, hasSavedAccount: true };
       }
-      // 서버가 거절: 만료·재사용·탈퇴. 토큰을 버리고 새 게스트로 시작한다
+      // 서버가 거절: 만료·재사용·탈퇴. 토큰을 버리고 새 게스트로 시작한다.
+      // 서버가 토큰을 회전한 직후 앱이 꺼지거나 응답을 잃은 경우도 여기로 온다 (그 게스트의 기록은 잃는다. 계약과 같음)
+      this.refreshToken = null;
       await this.clearSavedToken();
     }
 
@@ -103,7 +116,9 @@ export class SessionManager {
   }
 
   private async accept({ user, tokens }: AuthResponse): Promise<SessionState> {
-    // 새 refresh token을 먼저 저장한다. 저장에 실패하면 다음 실행 때 게스트가 새로 생기지만, 이번 실행은 계속한다
+    // 새 refresh token을 먼저 저장한다. 저장에 실패해도 메모리의 토큰으로 이번 실행은 계속한다
+    // (다음 실행 때는 옛 토큰이 남아 401 → 새 게스트가 된다)
+    this.refreshToken = tokens.refreshToken;
     try {
       await this.storage.setItemAsync(REFRESH_TOKEN_KEY, tokens.refreshToken);
     } catch {
@@ -115,11 +130,11 @@ export class SessionManager {
     return { status: 'signed-in', user };
   }
 
-  private async readSavedToken(): Promise<string | null> {
+  private async readSavedToken(): Promise<string | null | typeof READ_FAILED> {
     try {
       return await this.storage.getItemAsync(REFRESH_TOKEN_KEY);
     } catch {
-      return null;
+      return READ_FAILED;
     }
   }
 
