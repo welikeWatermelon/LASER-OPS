@@ -96,5 +96,5 @@ const styles = StyleSheet.create({
   joinBox: { gap: 12, padding: 16, borderRadius: 8, backgroundColor: colors.panel },
   label: { color: colors.subtext, fontSize: 13 },
   codeInput: { color: colors.text, fontSize: 36, fontWeight: '800', letterSpacing: 16, textAlign: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: colors.background },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

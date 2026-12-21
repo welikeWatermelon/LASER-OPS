@@ -71,7 +71,7 @@ export function GameConfigProvider({ children }: { children: ReactNode }) {
   if (!resolved) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color="#fff" />
+        <ActivityIndicator color="#3dff7a" />
         <Text style={styles.text}>설정 불러오는 중</Text>
       </View>
     );
@@ -86,6 +86,6 @@ export function useGameConfig(): GameConfigContextValue {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: '#000' },
-  text: { color: '#fff', fontSize: 16 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: '#020803' },
+  text: { color: '#3dff7a', fontSize: 16, letterSpacing: 2 },
 });

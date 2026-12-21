@@ -191,5 +191,5 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontSize: 14 },
   notice: { color: colors.text, fontSize: 14, padding: 12, borderRadius: 8, backgroundColor: colors.panelHighlight },
   wide: { alignSelf: 'stretch', alignItems: 'center' },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

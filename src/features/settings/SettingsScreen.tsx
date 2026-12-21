@@ -171,9 +171,9 @@ export function SettingsScreen() {
               accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={confirmDelete}
-              style={({ pressed }) => [common.buttonSecondary, styles.danger, busy && common.buttonDisabled, pressed && common.buttonPressed]}
+              style={({ pressed }) => [common.buttonDanger, busy && common.buttonDisabled, pressed && common.buttonPressed]}
             >
-              <Text style={common.buttonLabel}>탈퇴하기</Text>
+              <Text style={common.buttonDangerLabel}>탈퇴하기</Text>
             </Pressable>
           </View>
         </>
@@ -193,7 +193,6 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontSize: 14 },
   hint: { color: colors.subtext, fontSize: 13 },
   input: { color: colors.text, fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.background },
-  danger: { borderWidth: 1, borderColor: colors.accent },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
   ok: { color: colors.success, fontSize: 14 },
 });
