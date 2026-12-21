@@ -89,3 +89,15 @@ function normalize(v: Vec3): Vec3 {
   const n = Math.hypot(...v);
   return n === 0 ? [0, 1, 0] : [v[0] / n, v[1] / n, v[2] / n];
 }
+
+export type Side = '앞' | '왼쪽' | '오른쪽' | '뒤';
+
+/** 공간의 점이 지금 보는 방향 기준 어느 쪽인지 (수평 각도만 본다). 앞 = 화면 가로 시야 안 */
+export function sideOf(point: Vec3, forward: Vec3, hfovDeg = 60): Side {
+  const d = wrapAngle(headingOf(point) - headingOf(forward));
+  const deg = Math.abs((d * 180) / Math.PI);
+  if (deg <= hfovDeg / 2) return '앞';
+  if (deg >= 135) return '뒤';
+  // 동쪽이 +라서 각도가 커지는 쪽이 오른쪽
+  return d > 0 ? '오른쪽' : '왼쪽';
+}

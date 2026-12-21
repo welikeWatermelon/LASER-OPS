@@ -220,3 +220,20 @@ test('멈추는 거리가 나오는 거리 이상인 적도 그 자리에서 공
     expect(run.current.hp < 100).toBe(expectHit);
   }
 });
+
+test('연출 사건: 공격 경고 → 공격, 명중 → 처치 순서로 보낸다', () => {
+  const { director, at, lookAt, setClock } = setup();
+  const events: string[] = [];
+  director.onEvent((e) => events.push(e.kind === 'hit' ? (e.killed ? 'kill' : 'hit') : e.kind));
+  at(WAVE_INTRO_MS);
+  // 다가와서 멈춘 뒤 첫 공격까지
+  let t = WAVE_INTRO_MS;
+  while (!events.includes('attack') && t < WAVE_INTRO_MS + 60_000) at((t += 100));
+  expect(events.indexOf('aimed')).toBeGreaterThanOrEqual(0);
+  expect(events.indexOf('aimed')).toBeLessThan(events.indexOf('attack'));
+  // 같은 공격에 경고는 한 번
+  expect(events.filter((e) => e === 'aimed').length).toBe(events.filter((e) => e === 'attack').length);
+  setClock(t + 100);
+  director.fire(lookAt(director.positionOf(director.visibleEnemies[0])));
+  expect(events[events.length - 1]).toBe('kill');
+});

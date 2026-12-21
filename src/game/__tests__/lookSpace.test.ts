@@ -1,4 +1,4 @@
-import { directionOf, forwardFromEuler, headingOf, pitchOf, project, wrapAngle } from '../lookSpace';
+import { directionOf, forwardFromEuler, headingOf, pitchOf, project, sideOf, wrapAngle } from '../lookSpace';
 
 const DEG = Math.PI / 180;
 const close = (a: readonly number[], b: readonly number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 5));
@@ -75,5 +75,19 @@ describe('화면 투영', () => {
 
   test('바로 아래를 봐도 터지지 않는다', () => {
     expect(() => project([0, 0, -2], [0, 0, -1], W, H)).not.toThrow();
+  });
+});
+
+describe('어느 쪽에 있나', () => {
+  const north = directionOf(0, 0);
+  test.each([
+    [0, '앞'],
+    [25, '앞'],
+    [60, '오른쪽'],
+    [-60, '왼쪽'],
+    [170, '뒤'],
+    [-150, '뒤'],
+  ])('%s° → %s', (deg, side) => {
+    expect(sideOf(directionOf((deg * Math.PI) / 180, 0), north, 60)).toBe(side);
   });
 });
