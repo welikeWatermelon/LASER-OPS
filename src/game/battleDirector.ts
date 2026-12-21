@@ -64,6 +64,8 @@ export class BattleDirector {
   private spawnedWave: number | null = null;
   private lastTickAt: number | null = null;
   private nextSpawnAt = 0;
+  /** 지금 처리 중인 발사의 시각. 명중·처치 시각은 이 값을 쓴다 (판정 중에 시계를 다시 읽으면 처치 간격이 발사 간격보다 짧아질 수 있다) */
+  private firingAt: number | null = null;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -83,9 +85,10 @@ export class BattleDirector {
     authority.onHit((hit) => {
       const killed = hit.remainingHp <= 0;
       const enemy = this.enemies.find((e) => e.id === hit.targetId);
-      this.run.hit(hit.shotId, killed, this.options.now(), enemy?.code);
+      const at = this.firingAt ?? this.options.now();
+      this.run.hit(hit.shotId, killed, at, enemy?.code);
       if (killed && this.options.spawn.kind === 'continuous') {
-        this.nextSpawnAt = Math.max(this.nextSpawnAt, this.options.now() + this.options.spawn.respawnMs);
+        this.nextSpawnAt = Math.max(this.nextSpawnAt, at + this.options.spawn.respawnMs);
       }
       if (killed) this.enemies = this.enemies.filter((e) => e.id !== hit.targetId);
       this.emit();
@@ -131,7 +134,13 @@ export class BattleDirector {
     const now = this.options.now();
     if (this.run.current.status !== 'PLAYING') return false;
     if (this.run.canFire && !this.run.canFire(now)) return false;
-    const fired = this.core.fire(this.aim(forward), now);
+    this.firingAt = now;
+    let fired: boolean;
+    try {
+      fired = this.core.fire(this.aim(forward), now);
+    } finally {
+      this.firingAt = null;
+    }
     const shotId = this.core.getState().lastShot?.shotId;
     if (fired && shotId) this.run.fired(shotId);
     this.emit();
@@ -185,9 +194,11 @@ export class BattleDirector {
       // 설정 검증을 거친 스테이지라 생기면 안 된다. 다른 적으로 바꾸면 HP가 달라 서버 검증과 어긋나서 바로 알린다
       if (!stats) throw new Error(`게임 설정에 없는 적 코드: ${code}`);
       // 좌우로 고르게 펼치고 조금씩 흔든다
-      // 타임어택에서 하나씩 나올 때는 좌우 아무 데나
-      const slot = continuous && n === 1 ? random() : n === 1 ? 0.5 : i / (n - 1);
-      const headingDeg = -spreadDeg + slot * 2 * spreadDeg + (random() - 0.5) * (spreadDeg / Math.max(1, n));
+      // 타임어택에서 하나씩 나올 때는 좌우 범위 안 아무 데나 (흔들림 없이)
+      const single = continuous && n === 1;
+      const slot = single ? random() : n === 1 ? 0.5 : i / (n - 1);
+      const jitter = single ? 0 : (random() - 0.5) * (spreadDeg / Math.max(1, n));
+      const headingDeg = -spreadDeg + slot * 2 * spreadDeg + jitter;
       const enemy: BattleEnemy = {
         id: this.options.newId(),
         code: stats.code,

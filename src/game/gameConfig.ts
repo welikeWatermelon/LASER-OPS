@@ -47,12 +47,19 @@ function parseWeapon(raw: unknown): WeaponStats | null {
 
 function parseEnemy(raw: unknown): EnemyStats | null {
   if (!isRecord(raw)) return null;
-  const { code, name, hp, radiusM, points } = raw;
+  const { code, name, hp, radiusM, points, rankingWeight } = raw;
   // 적 code도 무기와 같은 모양 (랭킹 처치 목록이 이 모양만 받는다)
   if (!isText(code) || !WEAPON_CODE.test(code) || !isText(name) || !isPositiveInt(hp) || !isPositiveNumber(radiusM)) return null;
-  if (points === undefined) return { code, name, hp, radiusM };
-  if (!isPositiveInt(points) || points > MAX_POINTS) return null;
-  return { code, name, hp, radiusM, points };
+  const enemy: EnemyStats = { code, name, hp, radiusM };
+  if (points !== undefined) {
+    if (!isPositiveInt(points) || points > MAX_POINTS) return null;
+    enemy.points = points;
+  }
+  if (rankingWeight !== undefined) {
+    if (typeof rankingWeight !== 'number' || !Number.isInteger(rankingWeight) || rankingWeight < 0 || rankingWeight > 100) return null;
+    enemy.rankingWeight = rankingWeight;
+  }
+  return enemy;
 }
 
 function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[] | null {
@@ -81,6 +88,8 @@ export function parseGameConfig(raw: unknown, minVersion = 0): GameConfig | null
   const enemies = parseList(raw.enemies, parseEnemy);
   if (!weapons || !enemies) return null;
   if (!hasUniqueCodes(weapons) || !hasUniqueCodes(enemies)) return null;
+  // 랭킹에 나올 적이 하나는 있어야 한다 (서버와 같은 규칙)
+  if (!enemies.some((e) => (e.rankingWeight ?? 1) > 0)) return null;
   const stages = parseStages(raw.stages, new Set(enemies.map((e) => e.code)));
   if (!stages) return null;
   return { version, weapons, enemies, stages };

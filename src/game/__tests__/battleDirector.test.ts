@@ -97,7 +97,7 @@ test('HP가 0이 되면 스토리 실패, 그 뒤로는 쏠 수 없다', () => {
   expect(director.fire([0, 1, 0])).toBe(false);
 });
 
-test('랭킹 타임어택: 카운트다운 뒤 3마리, 잡으면 0.5초 뒤 하나씩 다시 나오고 처치는 적 코드와 함께 기록된다', () => {
+test('랭킹 타임어택: 카운트다운 뒤 3마리, 잡으면 respawnMs(테스트 0.5초) 뒤 하나씩 다시 나오고 처치는 적 코드와 함께 기록된다', () => {
   const { director, at, lookAt, run, setClock } = setup('ranking');
   at(COUNTDOWN_MS - 1);
   expect(director.visibleEnemies).toHaveLength(0);
@@ -126,4 +126,36 @@ test('랭킹 타임어택: 맞으면 경직이라 못 쏘고, HP로 끝나지 �
   at(COUNTDOWN_MS + 60_000);
   expect(run.current.status).toBe('ENDED');
   expect((run as TimeAttackRun).result('r')).not.toBeNull();
+});
+
+test('처치 시각은 판정 중에 시계가 흘러도 발사 시각이다 (처치 간격이 발사 간격보다 짧아지지 않게)', () => {
+  // 시계를 읽을 때마다 3ms씩 흐르는 기기 (판정·네이티브 호출 사이에 ms가 넘어가는 상황)
+  let clock = 0;
+  const read = () => (clock += 3);
+  const core = new GameCore(GUN, () => `00000000-0000-4000-8000-${String(++clock).padStart(12, '0')}`);
+  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  core.connect(authority);
+  const run = new TimeAttackRun(2, 'G', [DUMMY], 0);
+  let ids = 0;
+  const director = new BattleDirector(core, authority, run, {
+    enemyStats: [DUMMY],
+    spawn: { kind: 'continuous', alive: 3, respawnMs: 500, pickCode: () => 'DUMMY' },
+    originHeading: 0,
+    random: () => 0.5,
+    newId: () => `e${++ids}`,
+    now: read,
+  });
+  clock = COUNTDOWN_MS;
+  director.tick(COUNTDOWN_MS);
+  const fired: number[] = [];
+  for (let n = 0; n < 2; n++) {
+    const target = director.visibleEnemies[0];
+    const p = director.positionOf(target);
+    const len = Math.hypot(...p);
+    clock = COUNTDOWN_MS + 1_000 + n * 100 - 3; // 다음 read()가 이 값 + 3
+    fired.push(clock + 3);
+    expect(director.fire([p[0] / len, p[1] / len, p[2] / len])).toBe(true);
+  }
+  run.tick(COUNTDOWN_MS + 60_000);
+  expect(run.result('r')!.kills.map((k) => k.atMs + COUNTDOWN_MS)).toEqual(fired);
 });

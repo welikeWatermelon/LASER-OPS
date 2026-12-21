@@ -14,6 +14,8 @@ export const COMBO_STEP_PERCENT = 10;
 export const COMBO_MAX_STEPS = 10;
 /** 맞으면 이 시간 동안 못 쏜다 */
 export const STUN_MS = 1_000;
+/** 경직이 풀린 뒤 이 시간 동안은 다시 경직되지 않는다 (여러 마리에게 번갈아 맞아 계속 묶이는 것 방지) */
+export const STUN_GRACE_MS = 500;
 /** 적에 points가 없을 때 (game-config.md) */
 export const DEFAULT_POINTS = 100;
 
@@ -24,20 +26,40 @@ export const killPoints = (points: number, combo: number) =>
 /** 콤보 c일 때 보너스 % */
 export const comboBonusPercent = (combo: number) => COMBO_STEP_PERCENT * Math.min(Math.max(combo, 1) - 1, COMBO_MAX_STEPS);
 
-/** 처치 목록으로 점수 계산 (서버와 같음). 모르는 적이 있으면 null */
-export function timeAttackScore(kills: readonly RankingKill[], enemies: readonly EnemyStats[]): number | null {
-  let total = 0;
+/**
+ * 랭킹에 나올 적 하나를 rankingWeight 비율로 고른다 (game-config.md: 없으면 1, 0이면 안 나옴).
+ * @param roll 0 이상 1 미만 난수
+ */
+export function pickRankingEnemy(enemies: readonly EnemyStats[], roll: number): string {
+  const pool = enemies.filter((e) => (e.rankingWeight ?? 1) > 0);
+  const total = pool.reduce((sum, e) => sum + (e.rankingWeight ?? 1), 0);
+  let target = roll * total;
+  for (const e of pool) {
+    target -= e.rankingWeight ?? 1;
+    if (target < 0) return e.code;
+  }
+  return (pool[pool.length - 1] ?? enemies[0]).code;
+}
+
+/** 처치 목록으로 점수·콤보 계산 (서버와 같음). 모르는 적이 있으면 null */
+export function timeAttackTally(kills: readonly RankingKill[], enemies: readonly EnemyStats[]): { score: number; combo: number; bestCombo: number } | null {
+  let score = 0;
   let combo = 0;
+  let bestCombo = 0;
   let lastAt: number | null = null;
   for (const kill of kills) {
     const enemy = enemies.find((e) => e.code === kill.enemyCode);
     if (!enemy) return null;
     combo = lastAt !== null && kill.atMs - lastAt <= COMBO_WINDOW_MS ? combo + 1 : 1;
+    bestCombo = Math.max(bestCombo, combo);
     lastAt = kill.atMs;
-    total += killPoints(enemy.points ?? DEFAULT_POINTS, combo);
+    score += killPoints(enemy.points ?? DEFAULT_POINTS, combo);
   }
-  return total;
+  return { score, combo, bestCombo };
 }
+
+/** 처치 목록으로 점수 계산 (서버와 같음). 모르는 적이 있으면 null */
+export const timeAttackScore = (kills: readonly RankingKill[], enemies: readonly EnemyStats[]) => timeAttackTally(kills, enemies)?.score ?? null;
 
 export type TimeAttackState = {
   status: 'COUNTDOWN' | 'PLAYING' | 'ENDED';
@@ -65,6 +87,8 @@ export class TimeAttackRun {
   private readonly hitShotIds = new Set<string>();
   private readonly killShotIds = new Set<string>();
   private lastKillAt: number | null = null;
+  /** 이 시각 전에는 다시 경직되지 않는다 */
+  private stunImmuneUntil = 0;
   private quitted = false;
   /** 카운트다운이 끝나 시간이 흐르기 시작하는 시각 */
   readonly playStartsAt: number;
@@ -108,8 +132,8 @@ export class TimeAttackRun {
     if (now >= this.endsAt) this.state = { ...this.state, status: 'ENDED' };
     else if (now >= this.playStartsAt && this.state.status === 'COUNTDOWN') this.state = { ...this.state, status: 'PLAYING' };
     if (this.state.stunnedUntil !== null && now >= this.state.stunnedUntil) this.state = { ...this.state, stunnedUntil: null };
-    // 콤보가 끊겼으면 표시도 0으로
-    if (this.state.combo > 0 && this.comboRemainingMs(now) === 0) this.state = { ...this.state, combo: 0 };
+    // 콤보가 끊겼으면 표시도 0으로 (정확히 3초는 아직 이어진다)
+    if (this.state.combo > 0 && this.lastKillAt !== null && now > this.lastKillAt + COMBO_WINDOW_MS) this.state = { ...this.state, combo: 0 };
   }
 
   canFire(now: number) {
@@ -132,20 +156,24 @@ export class TimeAttackRun {
     }
     if (!killed || !enemyCode || this.killShotIds.has(shotId)) return;
     this.killShotIds.add(shotId);
-    const atMs = Math.min(TIME_LIMIT_MS, Math.max(0, Math.round(now - this.playStartsAt)));
-    const enemy = this.enemies.find((e) => e.code === enemyCode);
-    const combo = this.lastKillAt !== null && now - this.lastKillAt <= COMBO_WINDOW_MS ? this.state.combo + 1 : 1;
+    // 소수 ms 시계여도 올림이면 "그 시각까지 쏠 수 있는 수" 검사에 안전하다 (처치가 실제보다 이르게 기록되지 않음)
+    const atMs = Math.min(TIME_LIMIT_MS, Math.max(0, Math.ceil(now - this.playStartsAt)));
     this.lastKillAt = now;
     this.killList.push({ atMs, enemyCode });
-    // 점수는 처치 목록으로 다시 계산해 서버와 똑같이 맞춘다 (ms 반올림 차이로 콤보가 달라지지 않게)
-    const score = timeAttackScore(this.killList, this.enemies) ?? this.state.score + killPoints(enemy?.points ?? DEFAULT_POINTS, combo);
-    this.state = { ...this.state, kills: this.state.kills + 1, combo, bestCombo: Math.max(this.state.bestCombo, combo), score };
+    // 점수·콤보는 처치 목록으로 다시 계산해 서버와 똑같이 맞춘다
+    const tally = timeAttackTally(this.killList, this.enemies);
+    if (!tally) {
+      this.killList.pop();
+      return;
+    }
+    this.state = { ...this.state, kills: this.state.kills + 1, ...tally };
   }
 
-  /** 맞음: 1초 경직 (HP·게임 오버 없음) */
+  /** 맞음: 1초 경직 (HP·게임 오버 없음). 경직 중이거나 풀린 직후 0.5초 안에 맞으면 늘어나지 않는다 */
   damaged(_amount: number, now: number) {
-    if (this.state.status !== 'PLAYING') return;
+    if (this.state.status !== 'PLAYING' || now < this.stunImmuneUntil) return;
     this.state = { ...this.state, stunnedUntil: now + STUN_MS };
+    this.stunImmuneUntil = now + STUN_MS + STUN_GRACE_MS;
   }
 
   /** 그만두기: 바로 끝내고 기록은 내지 않는다 */

@@ -22,7 +22,7 @@ import { LocalHitAuthority } from '@/game/hitAuthority';
 import { headingOf, project } from '@/game/lookSpace';
 import { StoryRun } from '@/game/storyRun';
 import { PLAYER_MAX_HP, type StageDef } from '@/game/storyStages';
-import { COMBO_WINDOW_MS, comboBonusPercent, TIME_LIMIT_MS, TimeAttackRun } from '@/game/timeAttack';
+import { COMBO_WINDOW_MS, comboBonusPercent, pickRankingEnemy, TimeAttackRun } from '@/game/timeAttack';
 import type { Vec3 } from '@/game/types';
 import type { RankingRunAnswer } from '@/net/rankingClient';
 import type { StoryResultAnswer } from '@/net/storyClient';
@@ -30,6 +30,12 @@ import type { StoryResultAnswer } from '@/net/storyClient';
 import { BattleResult, type BattleSummary } from './BattleResult';
 import { type SubmitOutcome, submitThroughQueue } from './submitResult';
 import { useLook } from './useLook';
+
+/**
+ * 전투 시계 (ms). 판 도중 기기 시간이 바뀌어도(NTP 보정 등) 거꾸로 가지 않게 단조 시계를 쓴다.
+ * 시각 자체가 아니라 판 안의 간격만 쓰므로 기준점은 상관없다
+ */
+const gameClock = () => performance.now();
 
 /** 화면 가로 시야각. 가로 모드에서 뒷면 기본 카메라 미리보기를 꽉 채웠을 때 대략 값 (명중 판정과는 무관, 그리기만) */
 const HFOV_DEG = 60;
@@ -118,7 +124,7 @@ type Game = {
 
 function createGame(config: GameConfig, stage: StageDef | undefined, originHeading: number): Game {
   const weapon = config.weapons[0];
-  const now = Date.now();
+  const now = gameClock();
   const core = new GameCore(weapon, randomUUID);
   const authority = new LocalHitAuthority(
     (id) => core.getState().targets.find((t) => t.id === id),
@@ -136,11 +142,11 @@ function createGame(config: GameConfig, stage: StageDef | undefined, originHeadi
             kind: 'continuous',
             alive: 3,
             respawnMs: 600,
-            pickCode: () => config.enemies[Math.floor(Math.random() * config.enemies.length)].code,
+            pickCode: () => pickRankingEnemy(config.enemies, Math.random()),
           },
     originHeading,
     newId: randomUUID,
-    now: Date.now,
+    now: gameClock,
   });
   return { core, director, run, startedAt: now };
 }
@@ -170,7 +176,7 @@ function BattleSession({
 
   const finish = useCallback(
     (game: Game) => {
-      const now = Date.now();
+      const now = gameClock();
       const { run } = game;
       const summary: BattleSummary =
         run instanceof StoryRun
@@ -299,7 +305,7 @@ function BattleHud({
   useEffect(() => {
     let raf = 0;
     const loop = () => {
-      const now = Date.now();
+      const now = gameClock();
       director.tick(now);
       if (firing.current && director.fire(forward.current)) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       const { status } = run.current;
@@ -331,7 +337,7 @@ function BattleHud({
     return () => cancelAnimationFrame(raf);
   }, [core, director, forward, game, onEnd, run]);
 
-  const now = Date.now();
+  const now = gameClock();
   const f = forward.current;
   const current = run.current;
   const timeAttack = run instanceof TimeAttackRun ? run : null;
@@ -363,7 +369,7 @@ function BattleHud({
       {
         text: '그만두기',
         style: 'destructive',
-        onPress: () => run.quit(Date.now()),
+        onPress: () => run.quit(gameClock()),
       },
     ]);
   };
@@ -500,7 +506,7 @@ function BattleHud({
           accessibilityLabel="장전"
           accessibilityState={{ disabled: !canReload }}
           disabled={!canReload}
-          onPress={() => core.reload(Date.now())}
+          onPress={() => core.reload(gameClock())}
           style={({ pressed }) => [styles.reload, pressed && common.buttonPressed, !canReload && common.buttonDisabled]}
         >
           <Text style={styles.reloadLabel}>R 장전</Text>

@@ -1,4 +1,4 @@
-import { COUNTDOWN_MS, killPoints, STUN_MS, TIME_LIMIT_MS, TimeAttackRun, timeAttackScore } from '../timeAttack';
+import { COUNTDOWN_MS, killPoints, pickRankingEnemy, STUN_GRACE_MS, STUN_MS, TIME_LIMIT_MS, TimeAttackRun, timeAttackScore } from '../timeAttack';
 import type { EnemyStats } from '../types';
 
 const ENEMIES: EnemyStats[] = [
@@ -22,6 +22,20 @@ describe('점수 계산 (서버 TimeAttack.kt와 같은 값)', () => {
     expect(timeAttackScore(kills, ENEMIES)).toBe(100 + 110 + 300);
     expect(timeAttackScore([{ atMs: 0, enemyCode: 'GHOST' }], ENEMIES)).toBeNull();
     expect(killPoints(333, 2)).toBe(366);
+  });
+});
+
+describe('랭킹 적 고르기', () => {
+  test('rankingWeight 비율로, 0은 안 나온다, 없으면 1', () => {
+    const enemies: EnemyStats[] = [
+      { code: 'A', name: 'a', hp: 1, radiusM: 1, rankingWeight: 3 },
+      { code: 'BOSS', name: 'b', hp: 1, radiusM: 1, rankingWeight: 0 },
+      { code: 'C', name: 'c', hp: 1, radiusM: 1 },
+    ];
+    expect(pickRankingEnemy(enemies, 0)).toBe('A');
+    expect(pickRankingEnemy(enemies, 0.74)).toBe('A');
+    expect(pickRankingEnemy(enemies, 0.75)).toBe('C');
+    expect(pickRankingEnemy(enemies, 0.9999)).toBe('C');
   });
 });
 
@@ -68,6 +82,42 @@ describe('TimeAttackRun', () => {
     run.damaged(10, t0 + 100);
     expect(run.canFire(t0 + 100 + STUN_MS - 1)).toBe(false);
     expect(run.canFire(t0 + 100 + STUN_MS)).toBe(true);
+  });
+
+  test('경직 중이나 풀린 직후 0.5초 안에 맞으면 경직이 늘어나지 않는다', () => {
+    const run = make();
+    const t0 = start + COUNTDOWN_MS;
+    run.tick(t0);
+    run.damaged(10, t0);
+    run.damaged(10, t0 + 900); // 경직 중
+    expect(run.current.stunnedUntil).toBe(t0 + STUN_MS);
+    run.damaged(10, t0 + STUN_MS + STUN_GRACE_MS - 1); // 풀린 직후
+    expect(run.canFire(t0 + STUN_MS + STUN_GRACE_MS - 1)).toBe(true);
+    run.damaged(10, t0 + STUN_MS + STUN_GRACE_MS);
+    expect(run.canFire(t0 + STUN_MS + STUN_GRACE_MS)).toBe(false);
+  });
+
+  test('정확히 3초 뒤 처치도 콤보가 이어지고 화면 콤보도 같다', () => {
+    const run = make();
+    const t0 = start + COUNTDOWN_MS;
+    run.tick(t0);
+    run.hit('a', true, t0 + 4_000, 'DUMMY');
+    run.tick(t0 + 5_000);
+    run.hit('b', true, t0 + 5_000, 'DUMMY');
+    run.tick(t0 + 8_000);
+    run.hit('c', true, t0 + 8_000, 'DUMMY');
+    expect(run.current).toMatchObject({ combo: 3, bestCombo: 3, score: 100 + 110 + 120 });
+    run.tick(t0 + 11_001);
+    expect(run.current.combo).toBe(0);
+  });
+
+  test('소수 ms 시계여도 처치 시각은 올림 (실제보다 이르게 기록되지 않음)', () => {
+    const run = make();
+    const t0 = start + COUNTDOWN_MS;
+    run.tick(t0);
+    run.hit('a', true, t0 + 200.2, 'DUMMY');
+    run.tick(t0 + TIME_LIMIT_MS);
+    expect(run.result('r')?.kills[0].atMs).toBe(201);
   });
 
   test('그만두면 기록을 내지 않는다', () => {
