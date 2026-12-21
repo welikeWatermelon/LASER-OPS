@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { API_BASE_URL } from '@/net/apiBaseUrl';
-import { createAuthApi } from '@/net/authClient';
+import { createAuthApi, type UserInfo } from '@/net/authClient';
 import { SessionManager, type SessionState } from '@/store/sessionManager';
 
 type SessionContextValue = {
@@ -11,6 +11,10 @@ type SessionContextValue = {
   manager: SessionManager;
   /** 오프라인이었다가 다시 시도할 때 */
   retry: () => void;
+  /** 닉네임을 바꾼 뒤 화면에 반영 */
+  setUser: (user: UserInfo) => void;
+  /** [deletedUserId]가 탈퇴한 뒤: 이 기기가 아직 그 계정이면 지우고 새 게스트로 시작 */
+  startOver: (deletedUserId: string) => Promise<void>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -54,8 +58,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [manager]);
 
   useEffect(() => start(), [start]);
+  // 다른 화면의 요청이 토큰을 새로 받다가 계정이 바뀌어도 화면이 따라가게 한다
+  useEffect(() => manager.subscribe(setState), [manager]);
 
-  const value = useMemo(() => ({ state, manager, retry: () => void start() }), [state, manager, start]);
+  const value = useMemo(
+    () => ({
+      state,
+      manager,
+      retry: () => void start(),
+      setUser: (user: UserInfo) => setState(manager.updateUser(user)),
+      startOver: async (deletedUserId: string) => {
+        setState(await manager.restartAfterDeletion(deletedUserId));
+      },
+    }),
+    [state, manager, start],
+  );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

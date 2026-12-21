@@ -237,4 +237,60 @@ describe('게스트 세션 (docs/contracts/auth.md)', () => {
     expect(state.status).toBe('signed-in');
     expect(api.startGuest).toHaveBeenCalledTimes(1);
   });
+
+  test('탈퇴 뒤 아직 그 계정이면 토큰을 지우고 새 게스트로', async () => {
+    const api = fakeApi();
+    const storage = memoryStorage('refresh-old');
+    const manager = new SessionManager(api, storage, () => NOW);
+    await manager.start();
+    const changes: string[] = [];
+    manager.subscribe((s) => changes.push(s.status));
+    const guest2 = { ...user, id: 'u-2' };
+    api.startGuest.mockImplementationOnce(async () => ok({ ...authResponse(), user: guest2 }));
+    const state = await manager.restartAfterDeletion('u-1');
+    expect(state).toEqual({ status: 'signed-in', user: guest2 });
+    expect(api.startGuest).toHaveBeenCalledTimes(1);
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).not.toBe('refresh-old');
+    expect(changes).toEqual(['signed-in']);
+  });
+
+  test('탈퇴 직후 다른 요청이 이미 새 게스트를 만들었으면 그 계정을 그대로 쓴다 (게스트는 하나만)', async () => {
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage(), () => NOW);
+    await manager.start(); // u-1
+    const guest2 = { ...user, id: 'u-2' };
+    api.startGuest.mockImplementationOnce(async () => ok({ ...authResponse(), user: guest2 }));
+    // 옛 토큰이 401 → refresh 401 → 새 게스트
+    api.refresh.mockImplementationOnce(async () => rejected(401));
+    await manager.withAccessToken(async () => ({ unauthorized: true, value: 'x' }));
+    expect(manager.currentUser?.id).toBe('u-2');
+    const state = await manager.restartAfterDeletion('u-1');
+    expect(state).toEqual({ status: 'signed-in', user: guest2 });
+    expect(api.startGuest).toHaveBeenCalledTimes(2);
+  });
+
+  test('토큰을 새로 받는 사이 다른 계정이 되면 요청을 그 계정으로 다시 보내지 않는다', async () => {
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage('refresh-old'), () => NOW);
+    await manager.start(); // u-1
+    api.refresh.mockImplementationOnce(async () => rejected(401));
+    api.startGuest.mockImplementationOnce(async () => ok({ ...authResponse(), user: { ...user, id: 'u-9' } }));
+    const tokens: string[] = [];
+    const result = await manager.withAccessToken(async (token) => {
+      tokens.push(token);
+      return { unauthorized: true, value: 'deleted' };
+    });
+    expect(result).toBeNull();
+    expect(tokens).toHaveLength(1);
+  });
+
+  test('닉네임을 바꾸면 계정 정보만 바뀐다', async () => {
+    const manager = new SessionManager(fakeApi(), memoryStorage(), () => NOW);
+    await manager.start();
+    const renamed = { ...user, nickname: '레이저' };
+    expect(manager.updateUser(renamed)).toEqual({ status: 'signed-in', user: renamed });
+    expect(manager.currentUser?.nickname).toBe('레이저');
+    // 늦게 온 다른 계정의 응답은 무시
+    expect(manager.updateUser({ ...user, id: 'someone-else', nickname: '남' })).toEqual({ status: 'signed-in', user: renamed });
+  });
 });

@@ -70,6 +70,13 @@ export function ExpoGoHomeScreen() {
         >
           <Text style={styles.buttonLabel}>1:1 대결</Text>
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/settings')}
+          style={({ pressed }) => [styles.menuButton, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.buttonLabel}>설정</Text>
+        </Pressable>
       </View>
     </View>
   );
