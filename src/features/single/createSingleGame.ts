@@ -1,11 +1,12 @@
 import { randomUUID } from 'expo-crypto';
 
-import weapons from '@/config/weapons.default.json';
+import type { GameConfig } from '@/game/gameConfig';
 import { GameCore } from '@/game/gameCore';
 import { LocalHitAuthority } from '@/game/hitAuthority';
 
-/** 싱글: 폰이 명중을 확정하는 게임 */
-export function createSingleGame(): GameCore {
+/** 싱글: 폰이 명중을 확정하는 게임. 스탯은 고른 게임 설정에서 읽는다 */
+export function createSingleGame(config: GameConfig): GameCore {
+  const { weapons } = config;
   const core = new GameCore(weapons[0], randomUUID);
   core.connect(
     new LocalHitAuthority(

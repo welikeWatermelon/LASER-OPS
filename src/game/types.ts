@@ -23,4 +23,14 @@ export type WeaponStats = {
   /** 분당 발사 수 */
   rpm: number;
   magazineSize: number;
+  /** 재장전 시간(ms) */
+  reloadMs: number;
+};
+
+export type EnemyStats = {
+  code: string;
+  name: string;
+  hp: number;
+  /** 명중 판정 반지름(m) */
+  radiusM: number;
 };

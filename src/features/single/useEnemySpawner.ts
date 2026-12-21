@@ -1,10 +1,9 @@
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef } from 'react';
 
-import enemies from '@/config/enemies.default.json';
 import type { GameCore } from '@/game/gameCore';
 import { nextSpawnYaw, spawnPosition, yawOf } from '@/game/spawn';
-import type { CameraPose } from '@/game/types';
+import type { CameraPose, EnemyStats } from '@/game/types';
 
 const SPAWN_DISTANCE_M = 3;
 const RESPAWN_DELAY_MS = 2000;
@@ -13,6 +12,7 @@ const POSE_RETRY_MS = 500;
 /** 적이 없으면 하나 만든다. 처음엔 카메라 앞, 그다음부터는 2초 뒤 다른 방향 */
 export function useEnemySpawner(
   core: GameCore,
+  enemy: EnemyStats,
   readPose: () => Promise<CameraPose>,
   needsEnemy: boolean,
 ) {
@@ -29,7 +29,6 @@ export function useEnemySpawner(
         if (cancelled) return;
         const yaw = lastYaw.current === null ? yawOf(pose) : nextSpawnYaw(lastYaw.current);
         lastYaw.current = yaw;
-        const enemy = enemies[0];
         core.addTarget({
           id: randomUUID(),
           kind: enemy.code,
@@ -48,5 +47,5 @@ export function useEnemySpawner(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [core, readPose, needsEnemy]);
+  }, [core, enemy, readPose, needsEnemy]);
 }
