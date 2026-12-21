@@ -13,10 +13,14 @@ class FakeSocket implements SocketLike {
     this.sent.push(data);
   }
 
+  /** 실제 소켓처럼 close 알림은 나중에 온다 (끊긴 네트워크에서는 한참 늦다). 테스트가 fireClose로 보낸다 */
   close() {
     this.closed = true;
     this.readyState = 3;
-    this.onclose?.({ code: 1000 });
+  }
+
+  fireClose(code = 1006) {
+    this.onclose?.({ code });
   }
 
   open() {
@@ -118,7 +122,7 @@ describe('StompClient', () => {
     tick(2000);
     tick(2001);
     expect(socket.closed).toBe(true);
-    expect(events.at(-1)).toMatch(/^closed 연결이 끊겼어요/);
+    expect(events.at(-1)).toBe('closed 서버 신호가 끊겼어요');
     expect(client.isConnected).toBe(false);
   });
 
@@ -130,5 +134,14 @@ describe('StompClient', () => {
     expect(events).toContain('error bad');
     client.disconnect();
     expect(events.at(-1)).toBe('closed 연결을 닫았어요');
+  });
+
+  it('서버 쪽에서 끊기면 close 알림으로 끝나고, 직접 닫으면 알림을 기다리지 않는다', () => {
+    const { socket, client, events } = setup();
+    client.connect();
+    socket.open();
+    socket.receive('CONNECTED\nheart-beat:0,0\n\n\u0000');
+    socket.fireClose(1006);
+    expect(events.at(-1)).toBe('closed 연결이 끊겼어요 (1006)');
   });
 });

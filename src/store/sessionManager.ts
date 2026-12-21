@@ -50,6 +50,14 @@ export class SessionManager {
     return this.singleFlight(() => this.establish());
   }
 
+  /**
+   * 이 access token을 서버가 받지 않았다 (HTTP가 아닌 곳, 예: WebSocket 연결에서 401).
+   * 다음 [getAccessToken]이 새로 받게 한다. 그사이 이미 바뀐 토큰이면 건드리지 않는다
+   */
+  invalidateAccessToken(token: string) {
+    if (this.access?.token === token) this.access = null;
+  }
+
   /** 유효한 access token. 만료가 가까우면 새로 받고, 못 받으면 null */
   async getAccessToken(): Promise<string | null> {
     if (this.access && this.access.expiresAt - EXPIRY_MARGIN_MS > this.now()) return this.access.token;

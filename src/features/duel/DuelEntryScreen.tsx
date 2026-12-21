@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { colors, common } from '@/features/ui/theme';
 import type { ApiResult } from '@/net/http';
 import { describeRoomError, type LobbyRoom } from '@/net/roomClient';
 
+import { lastRoom } from './lastRoom';
 import { roomApi } from './roomApi';
 
 /** 화면 12/17 들어가기: 대결방 만들기 또는 4자리 코드로 들어가기 */
@@ -15,12 +16,26 @@ export function DuelEntryScreen() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 빠르게 두 번 눌러도 한 번만 보낸다 (상태값은 다음 그리기 전까지 바뀌지 않으므로 ref로 막는다) */
+  const inFlight = useRef(false);
 
   const run = async (task: () => Promise<ApiResult<LobbyRoom>>) => {
     if (!roomApi) return setError('서버 주소가 없어요 (.env의 EXPO_PUBLIC_API_BASE_URL)');
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    const result = await task();
+    let result = await task();
+    // 전에 있던 방에서 나오지 않고 떠났다면, 그 방에서 나온 뒤 한 번만 다시 시도한다
+    if (result.kind === 'rejected' && result.code === 'ALREADY_IN_OTHER_ROOM') {
+      const previous = await lastRoom.get();
+      if (previous) {
+        await roomApi.leave(previous);
+        await lastRoom.set(null);
+        result = await task();
+      }
+    }
+    inFlight.current = false;
     setBusy(false);
     if (result.kind === 'ok') router.replace(`/duel/${result.value.code}`);
     else if (result.kind === 'rejected') setError(describeRoomError(result.code));

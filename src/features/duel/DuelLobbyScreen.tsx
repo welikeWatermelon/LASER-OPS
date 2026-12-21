@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useGameConfig } from '@/features/config/GameConfigProvider';
@@ -14,6 +14,7 @@ import {
   ROUND_SECONDS_OPTIONS,
 } from '@/net/roomClient';
 
+import { lastRoom } from './lastRoom';
 import { roomApi } from './roomApi';
 import { useDuelRoom } from './useDuelRoom';
 
@@ -36,11 +37,29 @@ export function DuelLobbyScreen({ code }: { code: string }) {
   const isHost = me?.isHost === true;
   const waiting = room?.state === 'WAITING';
 
-  const leave = async () => {
-    await roomApi?.leave(code);
+  const exit = async (callLeave: boolean) => {
+    if (callLeave) await roomApi?.leave(code);
+    await lastRoom.set(null);
     connection?.stop();
     router.replace('/');
   };
+
+  const leave = () => {
+    if (room?.state === 'PLAYING') {
+      // 경기 중에 나가면 진다 (realtime.md FORFEIT)
+      Alert.alert('경기를 포기할까요?', '경기 중에 나가면 지는 걸로 처리돼요.', [
+        { text: '계속하기', style: 'cancel' },
+        { text: '나가기', style: 'destructive', onPress: () => void exit(true) },
+      ]);
+      return;
+    }
+    void exit(true);
+  };
+
+  // 방이 닫히면 다시 연결하지 않는다
+  useEffect(() => {
+    if (closed) connection?.stop();
+  }, [closed, connection]);
 
   const share = () => {
     const link = room?.joinUrl ? `\n${room.joinUrl}` : '';
@@ -69,7 +88,7 @@ export function DuelLobbyScreen({ code }: { code: string }) {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32, paddingLeft: insets.left + 20, paddingRight: insets.right + 20 }]}
     >
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={() => void leave()} hitSlop={12}>
+        <Pressable accessibilityRole="button" onPress={leave} hitSlop={12}>
           <Text style={styles.link}>나가기</Text>
         </Pressable>
         <Text style={[styles.status, status === 'connected' ? styles.statusOk : styles.statusWarn]}>{STATUS_LABEL[status]}</Text>
@@ -86,6 +105,9 @@ export function DuelLobbyScreen({ code }: { code: string }) {
       {closed && (
         <View style={styles.notice}>
           <Text style={styles.noticeText}>방장이 나가서 방이 닫혔어요.</Text>
+          <Pressable accessibilityRole="button" onPress={() => void exit(false)} style={[common.button, styles.noticeButton]}>
+            <Text style={common.buttonLabel}>처음으로</Text>
+          </Pressable>
         </View>
       )}
 
@@ -111,7 +133,7 @@ export function DuelLobbyScreen({ code }: { code: string }) {
         <PlayerCard player={opponent} title="상대" weaponName={weaponName} />
       </View>
 
-      {room && (
+      {room && !closed && (
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>대결 규칙 {isHost ? '(방장만 바꿀 수 있어요)' : ''}</Text>
           <WagerField value={room.settings.wager} editable={isHost && waiting} onSubmit={(wager) => void change({ wager })} />
@@ -141,7 +163,7 @@ export function DuelLobbyScreen({ code }: { code: string }) {
         </View>
       )}
 
-      {room && waiting && me && (
+      {room && waiting && me && !closed && (
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>무기 고르고 준비</Text>
           <View style={styles.chips}>
@@ -199,18 +221,25 @@ function PlayerCard({ player, title, weaponName }: { player: LobbyPlayer | null;
 
 function WagerField({ value, editable, onSubmit }: { value: string; editable: boolean; onSubmit: (v: string) => void }) {
   const [draft, setDraft] = useState(value);
+  // 서버 값이 바뀌거나(다른 기기) 저장이 거절되면 서버 값으로 돌아간다
   useEffect(() => setDraft(value), [value]);
+  const length = Array.from(draft.trim()).length;
   return (
     <View style={styles.field}>
-      <Text style={styles.fieldLabel}>내기</Text>
+      <Text style={styles.fieldLabel}>
+        내기 {editable ? `(${length}/${MAX_WAGER_LENGTH})` : ''}
+      </Text>
       <TextInput
         value={draft}
         editable={editable}
         onChangeText={setDraft}
         onEndEditing={() => {
-          if (draft !== value) onSubmit(draft);
+          if (draft === value) return;
+          onSubmit(draft);
+          // 저장 결과는 ROOM_STATE로 온다. 거절되면 서버 값으로 되돌린다
+          setDraft(value);
         }}
-        maxLength={MAX_WAGER_LENGTH * 2}
+        maxLength={MAX_WAGER_LENGTH * 5}
         placeholder={editable ? '예: 설거지 일주일' : '내기 없음'}
         placeholderTextColor={colors.subtext}
         style={styles.input}
@@ -267,6 +296,7 @@ const styles = StyleSheet.create({
   code: { color: colors.text, fontSize: 48, fontWeight: '800', letterSpacing: 12 },
   notice: { padding: 14, borderRadius: 8, backgroundColor: colors.panelHighlight, gap: 4 },
   noticeText: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  noticeButton: { marginTop: 8 },
   event: { color: colors.subtext, fontSize: 12 },
   versus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   vs: { color: colors.accent, fontSize: 20, fontWeight: '900' },

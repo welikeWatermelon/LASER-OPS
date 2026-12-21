@@ -5,6 +5,7 @@ import { API_BASE_URL } from '@/net/apiBaseUrl';
 import type { SocketFactory, SocketLike } from '@/net/stomp';
 
 import { DuelRoomConnection, type DuelRoomSnapshot } from './duelRoomConnection';
+import { lastRoom } from './lastRoom';
 import { roomApi } from './roomApi';
 
 /** React Native WebSocket은 세 번째 인자로 연결 요청 헤더를 받는다 (계약: realtime.md 연결) */
@@ -25,6 +26,7 @@ export function useDuelRoom(code: string) {
       code,
       baseUrl: API_BASE_URL,
       getAccessToken: () => sessionManager.getAccessToken(),
+      invalidateAccessToken: (token) => sessionManager.invalidateAccessToken(token),
       socketFactory: nativeSocketFactory,
       onChange: setSnapshot,
     });
@@ -32,6 +34,7 @@ export function useDuelRoom(code: string) {
 
   useEffect(() => {
     if (!connection) return;
+    void lastRoom.set(code);
     connection.start();
     // 공유 링크는 REST 응답에만 있어서 한 번 받아 둔다
     void roomApi?.find(code).then((result) => {

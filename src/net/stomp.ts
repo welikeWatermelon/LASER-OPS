@@ -97,7 +97,6 @@ export class StompClient {
   private readonly subscriptions = new Map<string, Subscription>();
   private nextId = 0;
   private connected = false;
-  private closedByUser = false;
   private heartbeatTimer: unknown = null;
   private lastReceivedAt = 0;
   private readonly heartbeatMs: number;
@@ -118,7 +117,6 @@ export class StompClient {
 
   connect() {
     if (this.socket) return;
-    this.closedByUser = false;
     const socket = this.options.socketFactory(this.options.url, this.options.headers);
     this.socket = socket;
     socket.onopen = () => {
@@ -133,7 +131,9 @@ export class StompClient {
     socket.onerror = () => {
       // onclose가 이어서 온다
     };
-    socket.onclose = (event) => this.closed(this.closedByUser ? '연결을 닫았어요' : `연결이 끊겼어요 (${event.code ?? '?'})`);
+    socket.onclose = (event) => {
+      if (this.socket === socket) this.closed(`연결이 끊겼어요 (${event.code ?? '?'})`);
+    };
   }
 
   /** 구독. 돌려준 함수를 부르면 구독을 푼다 */
@@ -153,10 +153,10 @@ export class StompClient {
     return true;
   }
 
+  /** 직접 닫는다. 소켓의 close 알림을 기다리지 않고 바로 끝낸다 (끊긴 네트워크에서는 그 알림이 한참 늦게 온다) */
   disconnect() {
-    this.closedByUser = true;
     if (this.connected) this.write(encodeFrame('DISCONNECT', {}));
-    this.socket?.close();
+    this.abandon('연결을 닫았어요');
   }
 
   private handle(frame: Frame) {
@@ -197,7 +197,8 @@ export class StompClient {
     const sendEvery = serverWants > 0 ? Math.max(this.heartbeatMs, serverWants) : 0;
     const expectEvery = serverSends > 0 ? Math.max(this.heartbeatMs, serverSends) : 0;
     if (!sendEvery && !expectEvery) return;
-    const tick = Math.min(...[sendEvery, expectEvery].filter((v) => v > 0));
+    // 보낼 간격의 절반마다 확인해야 타이머가 조금 늦어도 제때 보낸다
+    const tick = Math.min(...[sendEvery, expectEvery].filter((v) => v > 0)) / 2;
     let lastSent = this.now();
     this.heartbeatTimer = this.setTimer(() => {
       const t = this.now();
@@ -206,12 +207,28 @@ export class StompClient {
         lastSent = t;
       }
       // 서버 신호가 3배 넘게 없으면 끊긴 것으로 본다 (서버도 같은 기준)
-      if (expectEvery && t - this.lastReceivedAt > expectEvery * 3) this.socket?.close();
+      if (expectEvery && t - this.lastReceivedAt > expectEvery * 3) this.abandon('서버 신호가 끊겼어요');
     }, tick);
   }
 
   private write(data: string) {
     if (this.socket && this.socket.readyState === OPEN) this.socket.send(data);
+  }
+
+  /** 소켓을 놓아 버린다: 이벤트를 떼고 닫기를 요청한 뒤, close 알림을 기다리지 않고 바로 끝낸다 */
+  private abandon(reason: string) {
+    const socket = this.socket;
+    if (!socket) return;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    try {
+      socket.close();
+    } catch {
+      // 이미 닫힌 소켓
+    }
+    this.closed(reason);
   }
 
   private closed(reason: string) {

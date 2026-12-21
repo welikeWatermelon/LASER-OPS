@@ -53,7 +53,12 @@ class FakeSocket implements SocketLike {
   send(data: string) {
     this.sent.push(data);
   }
+  closedByClient = false;
   close() {
+    this.closedByClient = true;
+    this.readyState = 3;
+  }
+  dropFromServer() {
     this.readyState = 3;
     this.onclose?.({ code: 1006 });
   }
@@ -114,7 +119,7 @@ describe('DuelRoomConnection', () => {
   it('끊기면 새 토큰으로 다시 연결하고 다시 구독한다', async () => {
     const { conn, sockets, timers } = await setup();
     sockets[0].connectFully();
-    sockets[0].close();
+    sockets[0].dropFromServer();
     expect(conn.current.status).toBe('reconnecting');
     timers.shift()?.();
     await Promise.resolve();
@@ -131,5 +136,72 @@ describe('DuelRoomConnection', () => {
     conn.stop();
     expect(conn.current.status).toBe('stopped');
     expect(timers).toHaveLength(0);
+  });
+
+  it('멈췄다 바로 다시 시작해도 연결은 하나뿐이다', async () => {
+    const { conn, sockets } = await setup();
+    conn.stop();
+    conn.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    sockets.forEach((s) => s.connectFully());
+    expect(sockets.filter((s) => !s.closedByClient)).toHaveLength(1);
+    expect(conn.current.status).toBe('connected');
+  });
+
+  it('REST 응답(seed)은 실시간 상태를 덮지 않고 공유 링크만 가져온다', async () => {
+    const { conn, sockets } = await setup();
+    sockets[0].connectFully();
+    sockets[0].deliver(3, {
+      type: 'ROOM_STATE',
+      code: '4821',
+      room: room(4, { state: 'PLAYING', matchId: 'm-1', players: [{ nickname: '게스트1', isHost: true, isMe: true, ready: true, weaponCode: 'BASIC' }] }),
+    });
+    const { parseRoom } = jest.requireActual('@/net/roomClient');
+    conn.seed(parseRoom({ ...room(4), joinUrl: 'laserops://join/4821' }));
+    expect(conn.current.room?.matchId).toBe('m-1');
+    expect(conn.current.room?.players[0].weaponCode).toBe('BASIC');
+    expect(conn.current.room?.joinUrl).toBe('laserops://join/4821');
+  });
+
+  it('다른 방 소식은 버린다', async () => {
+    const { conn, sockets } = await setup();
+    sockets[0].connectFully();
+    sockets[0].deliver(1, { type: 'ROOM_STATE', code: '9999', room: room(9, { code: '9999' }) });
+    sockets[0].deliver(1, { type: 'ROOM_CLOSED', code: '9999' });
+    expect(conn.current.room).toBeNull();
+    expect(conn.current.closed).toBe(false);
+  });
+
+  it('연결까지 못 가는 실패가 이어지면 토큰을 버리고 새로 받는다', async () => {
+    const invalidated: string[] = [];
+    const sockets: FakeSocket[] = [];
+    const timers: (() => void)[] = [];
+    let n = 0;
+    const conn = new DuelRoomConnection({
+      code: '4821',
+      baseUrl: 'http://s',
+      getAccessToken: async () => `t${++n}`,
+      invalidateAccessToken: (t) => invalidated.push(t),
+      socketFactory: (_u, h) => {
+        const s = new FakeSocket(h);
+        sockets.push(s);
+        return s;
+      },
+      onChange: () => undefined,
+      schedule: (fn) => timers.push(fn),
+      cancel: () => undefined,
+    });
+    conn.start();
+    for (let i = 0; i < 3; i++) {
+      await Promise.resolve();
+      await Promise.resolve();
+      sockets.at(-1)!.dropFromServer(); // 401 등으로 연결 전에 끊김
+      timers.shift()?.();
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invalidated.length).toBeGreaterThan(0);
+    conn.stop();
   });
 });
