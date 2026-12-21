@@ -1,0 +1,70 @@
+import type { EnemyStats, WeaponStats } from './types';
+
+/**
+ * 서버가 내려주는 게임 설정. 모양은 docs/contracts/game-config.md
+ * 앱에 들어 있는 기본값은 version 0이다.
+ */
+export type GameConfig = {
+  version: number;
+  weapons: WeaponStats[];
+  enemies: EnemyStats[];
+  /** 스토리 스테이지 정의. SGL-02에서 모양을 정한다 */
+  stages: unknown[];
+};
+
+type UnknownRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is UnknownRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+const isPositiveInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+
+const isPositiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+function parseWeapon(raw: unknown): WeaponStats | null {
+  if (!isRecord(raw)) return null;
+  const { code, name, damage, rpm, magazineSize, reloadMs } = raw;
+  if (!isText(code) || !isText(name)) return null;
+  if (![damage, rpm, magazineSize, reloadMs].every(isPositiveInt)) return null;
+  return {
+    code,
+    name,
+    damage: damage as number,
+    rpm: rpm as number,
+    magazineSize: magazineSize as number,
+    reloadMs: reloadMs as number,
+  };
+}
+
+function parseEnemy(raw: unknown): EnemyStats | null {
+  if (!isRecord(raw)) return null;
+  const { code, name, hp, radiusM } = raw;
+  if (!isText(code) || !isText(name) || !isPositiveInt(hp) || !isPositiveNumber(radiusM)) return null;
+  return { code, name, hp, radiusM };
+}
+
+function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const items = raw.map(parseItem);
+  return items.every((item): item is T => item !== null) ? items : null;
+}
+
+/**
+ * 서버 응답이나 저장본을 검사한다. 하나라도 이상하면 통째로 null.
+ * 이상한 설정을 일부만 쓰면 게임이 어긋나므로, 차라리 저장본·기본값을 쓴다.
+ * 무기·적이 하나도 없으면 게임을 할 수 없으므로 이것도 null.
+ */
+export function parseGameConfig(raw: unknown): GameConfig | null {
+  if (!isRecord(raw)) return null;
+  const { version, stages } = raw;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return null;
+  if (!Array.isArray(stages)) return null;
+  const weapons = parseList(raw.weapons, parseWeapon);
+  const enemies = parseList(raw.enemies, parseEnemy);
+  if (!weapons || !enemies) return null;
+  return { version, weapons, enemies, stages };
+}

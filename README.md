@@ -87,18 +87,36 @@ npx expo start --dev-client
 - Windows 방화벽이 Node 허용을 물으면 허용해요 (8081 포트)
 - 그래도 안 붙으면 `npx expo start --dev-client --tunnel`
 
+### 3-1. 게임 설정 서버 연결 (선택)
+
+앱은 켜질 때 서버에서 무기·적 스탯(`GET /config/game`)을 받아 폰에 저장해요. 서버가 없거나 꺼져 있으면 저장본, 저장본도 없으면 앱 기본값으로 플레이해요 (`docs/contracts/game-config.md`).
+
+1. PC에서 서버를 켜요 (서버 레포 README "서버 실행")
+2. **PowerShell**에서 `ipconfig`로 PC의 Wi-Fi IPv4 주소를 확인해요 (예: `192.168.0.10`)
+3. **UCRT64 터미널, `/c/projects/LASER/LASER-OPS`**에서:
+
+   ```bash
+   cp .env.example .env      # 열어서 EXPO_PUBLIC_API_BASE_URL의 IP를 2번 주소로 바꿔요
+   npx expo start --dev-client --clear
+   ```
+
+- `.env`를 바꾸면 개발 서버만 다시 켜면 돼요 (다시 빌드할 필요 없음)
+- iPhone에서 서버에 안 붙으면 Windows 방화벽에서 8080 포트(Java)를 허용해요. 붙지 않아도 게임은 기본값으로 돌아가요
+- `--tunnel`로 붙은 경우엔 iPhone이 PC의 LAN IP에 닿지 않을 수 있어요. 같은 Wi-Fi에서 확인해요
+
 ### 4. 화면 확인
 
 1. 카메라 권한을 허용하면 AR 화면과 "폰을 천천히 옆으로 움직여 주세요"가 떠요. 폰으로 바닥을 비추며 움직여요
 2. 바닥을 찾으면 안내가 사라지고 조준점·발사 버튼이 나와요. 폰을 수평으로 들면 약 3m 앞에 빨간 구가 있어요
 3. 조준점을 구에 맞추고 발사하면 구가 사라지고, 2초 뒤 왼쪽이나 오른쪽 30~75도 방향에 다시 나와요
-4. 왼쪽 위에 남은 탄창과 마지막 발사의 각도·거리·명중 여부가 나와요. 재장전은 아직 없어서 30발을 다 쓰면 앱을 다시 불러와요 (터미널에서 `r`)
+4. 왼쪽 위 첫 줄에 쓰는 설정이 나와요: `설정 v1 · 서버`(서버에서 받음), `· 저장본`(오프라인), `v0 · 기본값`(처음부터 오프라인)
+5. 그 아래 남은 탄창과 마지막 발사의 각도·거리·명중 여부가 나와요. 재장전은 아직 없어서 30발을 다 쓰면 앱을 다시 불러와요 (터미널에서 `r`)
 
 ### 언제 다시 빌드하나
 
 | 바꾼 것 | 할 일 |
 | --- | --- |
-| JS·TS 코드, `src/config` | 3번만. 저장하면 바로 반영돼요 |
+| JS·TS 코드, `src/config`, `.env` | 3번만. 저장하면 바로 반영돼요 (`.env`는 개발 서버 재시작) |
 | 네이티브 패키지 추가, `app.json`의 plugin·권한·번들 ID·화면 방향, Expo SDK | 2번부터 다시 |
 | 새 iPhone 추가 | `eas device:create` 후 2번부터 다시 |
 
@@ -106,7 +124,7 @@ npx expo start --dev-client
 
 ```bash
 npx tsc --noEmit    # 타입 검사
-npm test            # 게임 코어 테스트
+npm test            # 게임 코어·설정 테스트
 npx expo-doctor     # 패키지 버전·설정 점검
 ```
 

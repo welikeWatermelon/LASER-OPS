@@ -5,7 +5,7 @@ import { GameCore } from '../gameCore';
 import { type HitAuthority, LocalHitAuthority } from '../hitAuthority';
 import type { CameraPose, Target, WeaponStats } from '../types';
 
-const RIFLE: WeaponStats = { code: 'TEST', name: '테스트', damage: 100, rpm: 600, magazineSize: 3 };
+const RIFLE: WeaponStats = { code: 'TEST', name: '테스트', damage: 100, rpm: 600, magazineSize: 3, reloadMs: 1000 };
 const INTERVAL_MS = 100; // 600 RPM
 
 /** 원점에서 정면(-z)을 기준으로 오른쪽으로 deg만큼 돌린 카메라 */
