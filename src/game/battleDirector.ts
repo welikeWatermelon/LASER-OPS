@@ -13,7 +13,8 @@ export type BattleRun = {
   waveReadyAt(): number;
   fired(shotId: string): void;
   hit(shotId: string, killed: boolean, now: number, enemyCode?: string): void;
-  damaged(amount: number, now: number): void;
+  /** 피해를 받음. false를 돌려주면 적용 안 됨(예: 경직 면역) → 피격 연출도 안 한다 */
+  damaged(amount: number, now: number): void | boolean;
   /** 시간 흐름 (타임어택: 카운트다운·제한 시간) */
   tick?(now: number): void;
   /** 쏠 수 있나 (타임어택: 경직 중이면 못 쏨). 없으면 진행 중일 때 항상 */
@@ -38,6 +39,17 @@ export const ENEMY_SPAWN = {
   pitchDeg: [-6, 10],
 } as const;
 
+/**
+ * 화면 연출(손맛 피드백)을 위한 사건. 판정·기록과는 상관없다
+ * - hit: 적을 맞힘. 처치면 killed. position은 맞은 순간 적 위치 (처치되면 적이 목록에서 빠지므로)
+ * - attack: 적이 나를 공격함 (피해가 있는 공격만)
+ * - aimed: 공격 경고가 시작됨 (저격형 조준 등 연출용)
+ */
+export type BattleEvent =
+  | { kind: 'hit'; enemyId: string; enemyCode: string; role: EnemyBehavior['role']; damage: number; remainingHp: number; killed: boolean; position: Vec3; at: number }
+  | { kind: 'attack'; enemyId: string; role: EnemyBehavior['role']; damage: number; position: Vec3; at: number }
+  | { kind: 'aimed'; enemyId: string; role: EnemyBehavior['role']; position: Vec3; at: number };
+
 export type BattleEnemy = {
   id: string;
   code: string;
@@ -49,6 +61,8 @@ export type BattleEnemy = {
   radius: number;
   maxHp: number;
   nextAttackAt: number | null;
+  /** 경고 사건을 보낸 공격 시각 (같은 공격에 두 번 보내지 않게) */
+  warnedFor: number | null;
 };
 
 /**
@@ -64,6 +78,7 @@ export class BattleDirector {
   /** 지금 처리 중인 발사의 시각. 명중·처치 시각은 이 값을 쓴다 (판정 중에 시계를 다시 읽으면 처치 간격이 발사 간격보다 짧아질 수 있다) */
   private firingAt: number | null = null;
   private readonly listeners = new Set<() => void>();
+  private readonly eventListeners = new Set<(event: BattleEvent) => void>();
 
   constructor(
     private readonly core: GameCore,
@@ -84,12 +99,33 @@ export class BattleDirector {
       const enemy = this.enemies.find((e) => e.id === hit.targetId);
       const at = this.firingAt ?? this.options.now();
       this.run.hit(hit.shotId, killed, at, enemy?.code);
+      if (enemy) {
+        this.dispatch({
+          kind: 'hit',
+          enemyId: enemy.id,
+          enemyCode: enemy.code,
+          role: enemy.behavior.role,
+          damage: hit.damage,
+          remainingHp: hit.remainingHp,
+          killed,
+          position: this.positionOf(enemy),
+          at,
+        });
+      }
       if (killed && this.options.spawn.kind === 'continuous') {
         this.nextSpawnAt = Math.max(this.nextSpawnAt, at + this.options.spawn.respawnMs);
       }
       if (killed) this.enemies = this.enemies.filter((e) => e.id !== hit.targetId);
       this.emit();
     });
+  }
+
+  /** 화면 연출용 사건 듣기 (BattleEvent) */
+  onEvent(listener: (event: BattleEvent) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
   }
 
   subscribe(listener: () => void): () => void {
@@ -168,7 +204,12 @@ export class BattleDirector {
     }
 
     for (const enemy of this.enemies) {
-      const { stopDistanceM, speedMps, attackEveryMs, attackDamage } = enemy.behavior;
+      const { stopDistanceM, speedMps, attackEveryMs, attackDamage, attackWarnMs } = enemy.behavior;
+      // 공격 경고가 시작되는 순간 한 번 (연출용)
+      if (enemy.nextAttackAt !== null && enemy.warnedFor !== enemy.nextAttackAt && now >= enemy.nextAttackAt - attackWarnMs && attackDamage > 0) {
+        enemy.warnedFor = enemy.nextAttackAt;
+        this.dispatch({ kind: 'aimed', enemyId: enemy.id, role: enemy.behavior.role, position: this.positionOf(enemy), at: now });
+      }
       if (enemy.distance > stopDistanceM) {
         enemy.distance = Math.max(stopDistanceM, enemy.distance - (speedMps * dt) / 1000);
         if (enemy.distance === stopDistanceM) enemy.nextAttackAt = now + attackEveryMs;
@@ -178,7 +219,9 @@ export class BattleDirector {
       } else if (now >= enemy.nextAttackAt) {
         enemy.nextAttackAt = now + attackEveryMs;
         // 피해 0인 적은 위협만 한다 (랭킹 경직도 없음)
-        if (attackDamage > 0) this.run.damaged(attackDamage, now);
+        if (attackDamage > 0 && this.run.damaged(attackDamage, now) !== false) {
+          this.dispatch({ kind: 'attack', enemyId: enemy.id, role: enemy.behavior.role, damage: attackDamage, position: this.positionOf(enemy), at: now });
+        }
         if (this.run.current.status !== 'PLAYING') break;
       }
     }
@@ -211,10 +254,15 @@ export class BattleDirector {
         radius: stats.radiusM,
         maxHp: stats.hp,
         nextAttackAt: null,
+        warnedFor: null,
       };
       this.core.addTarget({ id: enemy.id, kind: enemy.code, position: this.positionOf(enemy), radius: enemy.radius, hp: stats.hp });
       this.enemies.push(enemy);
     });
+  }
+
+  private dispatch(event: BattleEvent) {
+    this.eventListeners.forEach((l) => l(event));
   }
 
   private emit() {

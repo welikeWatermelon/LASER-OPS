@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import type { HudTheme } from '@/features/ui/hudTheme';
 import { colors } from '@/features/ui/theme';
 import type { EnemyRole } from '@/game/enemyBehavior';
 
@@ -11,9 +12,14 @@ import type { EnemyRole } from '@/game/enemyBehavior';
  * @param color 테두리 색 (평소 흰 형광, 조준·공격 직전엔 빨강)
  * @param charging 공격 직전
  */
-export function EnemyShape({ role, size, color, charging }: { role: EnemyRole; size: number; color: string; charging: boolean }) {
-  const fill = charging ? 'rgba(255, 75, 75, 0.28)' : 'rgba(212, 255, 224, 0.12)';
-  const glow = { shadowColor: charging ? colors.danger : colors.accent, shadowOpacity: 0.9, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } };
+export function EnemyShape({ role, size, color, charging, theme }: { role: EnemyRole; size: number; color: string; charging: boolean; theme?: HudTheme }) {
+  // v2(실사): 어두운 금속 몸체 + 빨간 센서. 야간 작전: 형광 윤곽 + 빛 번짐
+  const real = theme?.id === 'v2';
+  const fill = real ? (charging ? '#5A2A28' : '#3A3D40') : charging ? 'rgba(255, 75, 75, 0.28)' : 'rgba(212, 255, 224, 0.12)';
+  const glow = real
+    ? { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }
+    : { shadowColor: charging ? colors.danger : colors.accent, shadowOpacity: 0.9, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } };
+  const sensor = real ? (theme?.danger ?? colors.danger) : charging ? colors.danger : colors.text;
 
   switch (role) {
     case 'RANGED':
@@ -22,7 +28,7 @@ export function EnemyShape({ role, size, color, charging }: { role: EnemyRole; s
         <View style={styles.center}>
           <View style={[styles.box, glow, { width: size * 0.62, height: size * 0.62, borderColor: color, backgroundColor: fill, transform: [{ rotate: '45deg' }] }]} />
           <View style={[styles.abs, { width: 3, height: size * 0.22, top: size * 0.72, backgroundColor: color }]} />
-          <View style={[styles.abs, styles.dot, { width: size * 0.2, height: size * 0.2, borderRadius: size * 0.1, backgroundColor: charging ? colors.danger : colors.text }]} />
+          <View style={[styles.abs, styles.dot, { width: size * 0.2, height: size * 0.2, borderRadius: size * 0.1, backgroundColor: sensor }]} />
         </View>
       );
     case 'CHARGER':
@@ -41,7 +47,7 @@ export function EnemyShape({ role, size, color, charging }: { role: EnemyRole; s
                 borderTopWidth: size * 0.72,
                 borderLeftColor: 'transparent',
                 borderRightColor: 'transparent',
-                borderTopColor: color,
+                borderTopColor: real && color !== theme?.danger ? fill : color,
               },
             ]}
           />
@@ -73,7 +79,7 @@ export function EnemyShape({ role, size, color, charging }: { role: EnemyRole; s
       return (
         <View style={styles.center}>
           <View style={[styles.box, glow, { width: size, height: size, borderRadius: size / 2, borderColor: color, backgroundColor: fill }]}>
-            <View style={[styles.dot, { width: size * 0.32, height: size * 0.32, borderRadius: size * 0.16, backgroundColor: charging ? colors.danger : colors.text }]} />
+            <View style={[styles.dot, { width: size * 0.32, height: size * 0.32, borderRadius: size * 0.16, backgroundColor: sensor }]} />
           </View>
           <View style={[styles.abs, styles.rotor, { left: -size * 0.18, top: size * 0.42, width: size * 0.3, backgroundColor: color }]} />
           <View style={[styles.abs, styles.rotor, { right: -size * 0.18, top: size * 0.42, width: size * 0.3, backgroundColor: color }]} />
