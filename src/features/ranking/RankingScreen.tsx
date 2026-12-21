@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,38 +24,58 @@ export function RankingScreen() {
   const { config } = useGameConfig();
   const [period, setPeriod] = useState<RankingPeriod>('all');
   const [view, setView] = useState<ViewState>({ status: 'loading' });
+  /** 마지막으로 보낸 요청 번호. 탭을 빠르게 바꾸거나 새로고침을 여러 번 눌러도 마지막 요청 결과만 쓴다 */
+  const latestRequest = useRef(0);
 
   const load = useCallback(async (target: RankingPeriod) => {
+    const requestId = ++latestRequest.current;
+    const settle = (next: ViewState) => {
+      if (requestId === latestRequest.current) setView(next);
+    };
     if (!rankingApi) {
-      setView({ status: 'failed', reason: '서버 주소가 없어요 (.env의 EXPO_PUBLIC_API_BASE_URL)' });
+      settle({ status: 'failed', reason: '서버 주소가 없어요 (.env의 EXPO_PUBLIC_API_BASE_URL)' });
       return;
     }
-    setView({ status: 'loading' });
+    settle({ status: 'loading' });
     const [board, mine] = await Promise.all([rankingApi.top(target), rankingApi.mine(target)]);
-    if (board.kind !== 'ok') return setView({ status: 'failed', reason: describeFailure(board) });
-    if (mine.kind !== 'ok') return setView({ status: 'failed', reason: describeFailure(mine) });
-    setView({ status: 'loaded', data: { board: board.value, mine: mine.value } });
+    if (board.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(board) });
+    if (mine.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(mine) });
+    settle({ status: 'loaded', data: { board: board.value, mine: mine.value } });
   }, []);
 
   useEffect(() => {
     void load(period);
   }, [load, period]);
 
+  // 화면을 떠나면 늦게 온 응답은 버린다
+  useEffect(
+    () => () => {
+      latestRequest.current += 1;
+    },
+    [],
+  );
+
   const weaponName = (code: string | null) => (code ? (config.weapons.find((w) => w.code === code)?.name ?? code) : '-');
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={12}>
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={() => router.back()} hitSlop={12}>
           <Text style={styles.back}>‹ 뒤로</Text>
         </Pressable>
         <Text style={common.heading}>랭킹</Text>
-        <Pressable accessibilityRole="button" onPress={() => void load(period)} hitSlop={12}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ busy: view.status === 'loading' }}
+          disabled={view.status === 'loading'}
+          onPress={() => void load(period)}
+          hitSlop={12}
+        >
           <Text style={styles.back}>새로고침</Text>
         </Pressable>
       </View>
 
-      <View style={styles.tabs}>
+      <View style={styles.tabs} accessibilityRole="tablist">
         {TABS.map((tab) => (
           <Pressable
             key={tab.period}
@@ -69,7 +89,7 @@ export function RankingScreen() {
         ))}
       </View>
 
-      {view.status === 'loading' && <ActivityIndicator color={colors.accent} style={styles.center} />}
+      {view.status === 'loading' && <ActivityIndicator accessibilityLabel="불러오는 중" color={colors.accent} style={styles.center} />}
 
       {view.status === 'failed' && (
         <View style={styles.center}>
@@ -84,7 +104,9 @@ export function RankingScreen() {
       {view.status === 'loaded' && (
         <>
           <View style={styles.mine}>
-            <Text style={styles.mineLabel}>내 순위</Text>
+            <Text style={styles.mineLabel}>
+              내 순위{view.data.board.periodStart && view.data.board.periodEnd ? ` · ${weekLabel(view.data.board.periodStart, view.data.board.periodEnd)}` : ''}
+            </Text>
             <Text style={styles.mineValue}>
               {view.data.mine.rank === null
                 ? '아직 기록이 없어요'
@@ -115,6 +137,15 @@ export function RankingScreen() {
       )}
     </View>
   );
+}
+
+/** 주간 기간 표시 (한국 시간): 12/21(월) ~ 12/27(일) */
+function weekLabel(startIso: string, endIso: string) {
+  const fmt = (ms: number) => {
+    const kst = new Date(ms + 9 * 60 * 60 * 1000);
+    return `${kst.getUTCMonth() + 1}/${kst.getUTCDate()}`;
+  };
+  return `${fmt(Date.parse(startIso))}(월) ~ ${fmt(Date.parse(endIso) - 1)}(일)`;
 }
 
 function describeFailure(result: { kind: 'rejected'; status: number; code: string | null } | { kind: 'unreachable'; reason: string }) {

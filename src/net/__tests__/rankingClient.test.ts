@@ -1,4 +1,6 @@
-import { createAuthorizedRequest } from '../http';
+import { type SecureStorage, SessionManager } from '../../store/sessionManager';
+import type { AuthApi, AuthResponse } from '../authClient';
+import { createAuthorizedRequest, requestJson } from '../http';
 import { createRankingApi, parseMyRanking, parseRankingBoard } from '../rankingClient';
 
 const board = {
@@ -61,11 +63,66 @@ describe('랭킹 API', () => {
     ]);
   });
 
-  it('로그인하지 못하면 unreachable, 400은 rejected', async () => {
+  it('로그인하지 못하면(토큰 없음) unreachable, 400은 rejected', async () => {
     const fetchFn = jest.fn(async () => jsonResponse(400, { code: 'BAD_REQUEST' })) as unknown as typeof fetch;
     const signedOut = { withAccessToken: async () => null };
     expect((await createRankingApi(createAuthorizedRequest('http://s', signedOut, { fetchFn })).mine('all')).kind).toBe('unreachable');
     const result = await createRankingApi(createAuthorizedRequest('http://s', fakeSession(['t']), { fetchFn })).mine('all');
     expect(result).toEqual({ kind: 'rejected', status: 400, code: 'BAD_REQUEST' });
+  });
+});
+
+describe('실제 SessionManager와 함께', () => {
+  let issued = 0;
+  const authResponse = (): AuthResponse => {
+    issued += 1;
+    return {
+      user: { id: 'u-1', nickname: '게스트1', isGuest: true, createdAt: '2027-01-01T00:00:00Z' },
+      tokens: {
+        accessToken: `access-${issued}`,
+        accessTokenExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        refreshToken: `refresh-${issued}`,
+        refreshTokenExpiresAt: '2099-01-01T00:00:00Z',
+      },
+    };
+  };
+  const memory = (): SecureStorage => {
+    const data = new Map<string, string>();
+    return {
+      getItemAsync: async (k) => data.get(k) ?? null,
+      setItemAsync: async (k, v) => void data.set(k, v),
+      deleteItemAsync: async (k) => void data.delete(k),
+    };
+  };
+  const authApi = (): AuthApi => ({
+    startGuest: jest.fn(async () => ({ kind: 'ok' as const, value: authResponse() })),
+    refresh: jest.fn(async () => ({ kind: 'ok' as const, value: authResponse() })),
+    me: jest.fn(),
+  });
+
+  it('401이면 refresh로 새 토큰을 받아 한 번만 다시 부르고, 또 401이면 rejected', async () => {
+    const api = authApi();
+    const session = new SessionManager(api, memory());
+    await session.start();
+    const seen: string[] = [];
+    const fetchFn = jest.fn(async (_url: string, init: RequestInit) => {
+      seen.push((init.headers as Record<string, string>).Authorization);
+      return jsonResponse(401, { code: 'UNAUTHORIZED' });
+    }) as unknown as typeof fetch;
+
+    const result = await createRankingApi(createAuthorizedRequest('http://s', session, { fetchFn })).top('all');
+    expect(seen).toEqual(['Bearer access-1', 'Bearer access-2']);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ kind: 'rejected', status: 401, code: 'UNAUTHORIZED' });
+  });
+});
+
+describe('requestJson', () => {
+  it('204는 parse에 null을 넘긴다', async () => {
+    const fetchFn = jest.fn(async () => ({ status: 204, ok: true, json: async () => { throw new Error('본문 없음'); } }) as unknown as Response);
+    const result = await requestJson('http://s', '/rooms/1234/leave', { method: 'POST' }, (raw) => (raw === null ? 'done' : null), {
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ kind: 'ok', value: 'done' });
   });
 });

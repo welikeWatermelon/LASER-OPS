@@ -18,7 +18,11 @@ export const DEFAULT_TIMEOUT_MS = 5000;
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 export const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
-/** JSON API 한 번 부르기. 본문이 없는 응답(204)은 parse에 null을 넘긴다 */
+/**
+ * JSON API 한 번 부르기.
+ * 본문이 없는 응답(204)은 parse에 null을 넘긴다. 본문 없는 API는 null을 받아 값을 돌려주는 parse를 쓴다
+ * (parse가 null을 돌려주면 "계약과 다른 응답"으로 본다)
+ */
 export async function requestJson<T>(
   baseUrl: string,
   path: string,
@@ -59,10 +63,12 @@ export type AccessTokenProvider = {
 
 /**
  * 로그인이 필요한 API 호출. access token을 붙이고, 401이면 토큰을 새로 받아 한 번만 다시 부른다.
- * 토큰을 못 받으면(오프라인, 서버 없음) unreachable
+ * - 두 번 다 401이면 rejected 401 (서버가 분명히 거절)
+ * - 토큰을 아예 못 받으면(오프라인, 서버 없음) unreachable
  */
 export function createAuthorizedRequest(baseUrl: string, session: AccessTokenProvider, options: HttpOptions = {}) {
   return async function authorized<T>(path: string, init: RequestInit, parse: (raw: unknown) => T | null): Promise<ApiResult<T>> {
+    let last: ApiResult<T> | null = null;
     const result = await session.withAccessToken(async (token) => {
       const r = await requestJson(
         baseUrl,
@@ -71,9 +77,12 @@ export function createAuthorizedRequest(baseUrl: string, session: AccessTokenPro
         parse,
         options,
       );
+      last = r;
       return { unauthorized: r.kind === 'rejected' && r.status === 401, value: r };
     });
-    return result ?? { kind: 'unreachable', reason: '로그인하지 못했어요' };
+    if (result) return result;
+    if (last) return last; // 다시 받은 토큰도 401이었다
+    return { kind: 'unreachable', reason: '로그인하지 못했어요. 서버 연결을 확인해 주세요' };
   };
 }
 
