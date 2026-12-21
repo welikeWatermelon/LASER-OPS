@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -86,6 +86,9 @@ export function BattleHudV2({
   const [aiming, setAiming] = useState(false);
   // 3D(적·총)를 다 읽기 전이나 실패하면 2D로 그린다
   const [gfx3d, setGfx3d] = useState<Gfx3DStatus>('loading');
+  const onFps3d = useCallback((v: number) => {
+    if (__DEV__) fx.current.fps = v;
+  }, []);
   const firing = useRef(false);
   const ended = useRef(false);
   const lastRenderAt = useRef(0);
@@ -285,16 +288,7 @@ export function BattleHudV2({
   return (
     <View style={StyleSheet.absoluteFill} {...dragHandlers}>
       {/* 3D: 적 5종·파괴 연출·1인칭 총 (expo-gl). 2D 표시(HP 막대·조준 테두리)는 이 위에 */}
-      <Battle3D
-        core={core}
-        director={director}
-        clock={clock}
-        forward={forward}
-        hfovDeg={hfov}
-        aiming={aiming}
-        onStatus={setGfx3d}
-        onFps={__DEV__ ? (v) => (fx.current.fps = v) : undefined}
-      />
+      <Battle3D core={core} director={director} clock={clock} forward={forward} hfovDeg={hfov} aiming={aiming} onStatus={setGfx3d} onFps={onFps3d} />
 
       {/* 적 */}
       {director.visibleEnemies.map((enemy) => (

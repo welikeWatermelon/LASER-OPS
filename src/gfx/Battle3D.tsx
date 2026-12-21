@@ -10,6 +10,7 @@ import type { Vec3 } from '@/game/types';
 import { EnemyLayer, type LayerContext } from './EnemyLayer';
 import { GunModel } from './GunViewmodel';
 import { aimWorldCamera } from './modelUtils';
+import { renderTwoPass } from './twoPass';
 import { installTextDecoder } from './textDecoder';
 
 installTextDecoder();
@@ -36,14 +37,19 @@ type Props = {
   onFps?: (fps: number) => void;
 };
 
-export function Battle3D(props: Props) {
+// HUD가 30Hz로 다시 그려도 Canvas를 다시 그리지 않게 (R3F native는 다시 그릴 때마다 설정을 다시 건다)
+export const Battle3D = memo(function Battle3D(props: Props) {
   const [status, setStatus] = useState<Gfx3DStatus>('loading');
+  const current = useRef<Gfx3DStatus>('loading');
   const onStatus = useRef(props.onStatus);
   onStatus.current = props.onStatus;
   const onFps = useRef(props.onFps);
   onFps.current = props.onFps;
+  // 한 번 실패하면 끝 (늦게 온 'ready'가 2D를 다시 숨기지 않게)
   const set = useCallback((s: Gfx3DStatus) => {
-    setStatus((prev) => (prev === 'failed' ? prev : s));
+    if (current.current === 'failed' || current.current === s) return;
+    current.current = s;
+    setStatus(s);
     onStatus.current(s);
   }, []);
   const fail = useCallback(
@@ -91,7 +97,7 @@ export function Battle3D(props: Props) {
       </View>
     </GlErrorBoundary>
   );
-}
+});
 
 type SceneProps = Omit<Props, 'onStatus' | 'onFps'> & { onReady: () => void; onFail: (e: unknown) => void; onFps: (fps: number) => void };
 
@@ -118,21 +124,32 @@ const Scene = memo(function Scene({ core, director, clock, forward, hfovDeg, aim
     [director, clock, onFail],
   );
   const counter = useRef({ frames: 0, since: 0 });
+  // 모델을 다 읽었는지, 'ready'를 보냈는지
+  const loaded = useRef(false);
+  const reported = useRef(false);
+  const onLoaded = useCallback(() => {
+    loaded.current = true;
+  }, []);
 
-  // 직접 그린다 (우선순위 1 → R3F 기본 그리기 대신). R3F native는 gl.render마다 화면을 넘기므로(endFrameEXP)
-  // 첫 장면은 three 원래 render로 그리고, 마지막 장면만 gl.render로 그려 한 번만 넘긴다
+  // 직접 그린다 (우선순위 1 → R3F 기본 그리기 대신). 적 세계 → 깊이 지우기 → 총 (twoPass.ts)
   useFrame(({ gl, scene }) => {
+    let drew = false;
     ctx.guard(() => {
       const cam = camera as THREE.PerspectiveCamera;
       aimWorldCamera(cam, forward.current, hfovDeg, size.width, size.height);
       gunCam.aspect = cam.aspect;
       gunCam.updateProjectionMatrix();
+      // 처음 한 번: 총 장면 셰이더를 미리 만든다 (적은 EnemyLayer가 미리 만든다)
+      if (loaded.current && !reported.current) gl.compile(gunScene, gunCam);
+      renderTwoPass(gl, scene, camera, gunScene, gunCam);
+      drew = true;
     });
-    gl.autoClear = false;
-    gl.clear();
-    THREE.WebGLRenderer.prototype.render.call(gl, scene, camera);
-    gl.clearDepth();
-    gl.render(gunScene, gunCam);
+    if (!drew) return;
+    // 모델을 다 읽고 첫 장면을 실제로 그린 뒤에야 2D를 뺀다
+    if (loaded.current && !reported.current) {
+      reported.current = true;
+      onReady();
+    }
 
     const c = counter.current;
     const now = clock();
@@ -160,15 +177,15 @@ const Scene = memo(function Scene({ core, director, clock, forward, hfovDeg, aim
           </>,
           gunScene,
         )}
-        <Ready onReady={onReady} />
+        <Ready onLoaded={onLoaded} />
       </Suspense>
     </>
   );
 });
 
 /** 모델을 다 읽은 뒤에만 그려진다 */
-function Ready({ onReady }: { onReady: () => void }) {
-  useEffect(onReady, [onReady]);
+function Ready({ onLoaded }: { onLoaded: () => void }) {
+  useEffect(onLoaded, [onLoaded]);
   return null;
 }
 

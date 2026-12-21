@@ -1,4 +1,4 @@
-import { useFrame, useLoader } from '@react-three/fiber/native';
+import { useFrame, useLoader, useThree } from '@react-three/fiber/native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -59,6 +59,19 @@ export function EnemyLayer({ ctx }: { ctx: LayerContext }) {
     return out;
   }, [gltfs]);
 
+  // 셰이더를 미리 만든다: 종류마다 처음 나올 때 전투 도중 멈칫하지 않게
+  const { gl, scene: world, camera } = useThree();
+  useEffect(() => {
+    const warm = new THREE.Group();
+    ROLES.forEach((role) => warm.add(cloneSkinned(templates[role].scene)));
+    world.add(warm);
+    try {
+      gl.compile(world, camera);
+    } finally {
+      world.remove(warm);
+    }
+  }, [gl, world, camera, templates]);
+
   // 보이는 적 목록은 바뀔 때만 다시 그린다 (매 프레임 React를 돌리지 않게)
   const [ids, setIds] = useState<{ id: string; role: EnemyRole; radius: number }[]>([]);
   const idsKey = useRef('');
@@ -87,9 +100,11 @@ export function EnemyLayer({ ctx }: { ctx: LayerContext }) {
           bursts.current.push({ origin: event.position, at: event.at, particles, life: burstLifeMs(particles) });
         } else {
           hitAt.current.set(event.enemyId, event.at);
-          // 맞은 자리는 적 표면 중 카메라 쪽
+          // 맞은 자리는 적 표면 조금 앞(카메라 쪽). 큰 적(전차·보스)에서도 모델에 묻히지 않게 반지름을 쓴다
           const [x, y, z] = event.position;
-          const k = Math.max(0, 1 - 0.25 / Math.max(0.3, Math.hypot(x, y, z)));
+          const lift = (radii.current.get(event.enemyId) ?? ROLE_RADIUS_FALLBACK[event.role]) + 0.05;
+          const d = Math.hypot(x, y, z);
+          const k = Math.max(0, 1 - lift / Math.max(lift + 0.1, d));
           const particles = hitBurst(seed);
           bursts.current.push({ origin: [x * k, y * k, z * k], at: event.at, particles, life: burstLifeMs(particles) });
         }
@@ -231,8 +246,9 @@ function EnemyModel({
           if (at === null) return;
           const t = (now - at) / PLATE_DROP_MS;
           plate.visible = t < 1;
-          // 모델 좌표(위 +Y)에서 아래로 떨어지며 기운다
-          plate.position.set(rest.x * (1 + t * 0.6), rest.y - 0.9 * t * t, rest.z * (1 + t * 0.3));
+          // 모델 좌표(위 +Y)에서 아래로 떨어지며 기운다. 떨어지는 거리는 세계 기준(지름의 1.2배)이라 모델 단위로 바꾼다
+          const drop = 1.2 / template.fit.scale;
+          plate.position.set(rest.x * (1 + t * 0.6), rest.y - drop * t * t, rest.z * (1 + t * 0.3));
           plate.rotation.x = t * 1.2;
         });
       }
@@ -265,8 +281,10 @@ function WreckModel({ wreck, template, ctx }: { wreck: Wreck; template: Template
       });
       m.material = Array.isArray(m.material) ? own : own[0];
     });
+    // 전차는 쓰러질 때 HP 0 → 장갑판이 다 떨어진 상태
+    if (wreck.role === 'TANK') [1, 2, 3, 4].forEach((i) => s.getObjectByName(`ArmorPlate_${i}`)?.traverse((o) => (o.visible = false)));
     return { scene: s, materials: mats };
-  }, [template]);
+  }, [template, wreck.role]);
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
   const mount = useMemo(() => mountModel(scene, template.fit, r), [scene, template, r]);
   const outer = useRef<THREE.Group>(mount);
@@ -404,6 +422,9 @@ function Particles({ ctx, bursts }: { ctx: LayerContext; bursts: React.RefObject
       }
       res.sparks.count = ns;
       res.debris.count = nd;
+      // 없을 때는 그리기 호출도 안 나가게
+      res.sparks.visible = ns > 0;
+      res.debris.visible = nd > 0;
       res.sparks.instanceMatrix.needsUpdate = true;
       if (res.sparks.instanceColor) res.sparks.instanceColor.needsUpdate = true;
       res.debris.instanceMatrix.needsUpdate = true;

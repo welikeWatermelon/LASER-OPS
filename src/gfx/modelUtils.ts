@@ -39,6 +39,8 @@ export function fitOf(scene: THREE.Object3D): ModelFit {
  */
 export function mountModel(object: THREE.Object3D, fit: ModelFit, radius: number): THREE.Group {
   const outer = new THREE.Group();
+  // 방향(z) 다음에 자기 기준으로 기울게 (잔해가 적이 있는 방향과 상관없이 뒤로 넘어가게)
+  outer.rotation.order = 'ZXY';
   const upright = new THREE.Group();
   upright.rotation.x = Math.PI / 2;
   const sized = new THREE.Group();
