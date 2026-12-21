@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useGameConfig } from '@/features/config/GameConfigProvider';
+import { isExpoGo } from '@/features/runtime';
 import { useSession } from '@/features/session/SessionProvider';
 import { Brackets, LogLine, RecBadge } from '@/features/ui/Hud';
 import { colors, common, fonts } from '@/features/ui/theme';
@@ -53,7 +54,7 @@ export function HomeScreen() {
 
       <View style={styles.status}>
         <LogLine tone={state?.status === 'signed-in' ? 'normal' : 'warn'}>{`AGENT  ${account}`}</LogLine>
-        <LogLine tone={serverOk ? 'normal' : 'warn'}>{`LINK   ${API_BASE_URL ?? '서버 없음'}`}</LogLine>
+        <LogLine tone={serverOk ? 'normal' : 'warn'}>{`LINK   ${__DEV__ ? (API_BASE_URL ?? '서버 없음') : serverOk ? 'ONLINE' : 'OFFLINE'}`}</LogLine>
         <LogLine tone={source === 'server' ? 'normal' : 'warn'}>
           {`CONFIG v${config.version} · ${SOURCE_LABEL[source]}${fetchError && API_BASE_URL ? ` · ${fetchError}` : ''}`}
         </LogLine>
@@ -68,6 +69,11 @@ export function HomeScreen() {
         >
           <Text style={styles.retryLabel}>서버 다시 확인</Text>
         </Pressable>
+        {__DEV__ && !isExpoGo && (
+          <Pressable accessibilityRole="button" onPress={() => router.push('/ar-test')} style={({ pressed }) => [common.buttonSecondary, styles.retry, pressed && common.buttonPressed]}>
+            <Text style={styles.retryLabel}>AR TEST (개발 빌드)</Text>
+          </Pressable>
+        )}
       </View>
     </ScrollView>
   );

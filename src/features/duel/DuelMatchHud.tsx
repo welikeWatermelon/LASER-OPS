@@ -146,7 +146,7 @@ export function DuelMatchHud({
           onPress={() => trigger.reload(Date.now())}
           style={({ pressed }) => [common.buttonSecondary, !live && common.buttonDisabled, pressed && common.buttonPressed]}
         >
-          <Text style={common.buttonLabel}>장전</Text>
+          <Text style={common.buttonSecondaryLabel}>장전</Text>
         </Pressable>
         {measure ? (
           <Pressable
@@ -168,7 +168,7 @@ export function DuelMatchHud({
                 onPress={() => fire(TEST_MEASUREMENT)}
                 style={({ pressed }) => [common.buttonSecondary, !live && common.buttonDisabled, pressed && common.buttonPressed]}
               >
-                <Text style={common.buttonLabel}>개발용 테스트 발사</Text>
+                <Text style={common.buttonSecondaryLabel}>개발용 테스트 발사</Text>
               </Pressable>
             )}
           </View>

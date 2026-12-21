@@ -12,13 +12,17 @@ export const colors = {
   accent: '#3dff7a',
   /** 강조 위에 올리는 어두운 글자 */
   onAccent: '#021006',
-  line: '#1b4a2a',
+  /** 테두리·구분선 (패널 위 3:1 이상) */
+  line: '#2f6e42',
   text: '#d4ffe0',
   subtext: '#5f9c70',
   muted: '#a6dab4',
   success: '#3dff7a',
   /** 위험·오류·REC·피격·상대 */
   danger: '#ff4b4b',
+  /** 강조·위험 색을 옅게 깐 바탕 */
+  accentTint: 'rgba(61, 255, 122, 0.16)',
+  dangerTint: 'rgba(255, 75, 75, 0.12)',
   warn: '#ffd24d',
   star: '#ffd24d',
 } as const;
@@ -40,7 +44,7 @@ export const common = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.accent,
-    backgroundColor: 'rgba(61, 255, 122, 0.14)',
+    backgroundColor: colors.accentTint,
   },
   buttonSecondary: {
     alignSelf: 'flex-start',
@@ -54,7 +58,9 @@ export const common = StyleSheet.create({
   buttonPressed: { opacity: 0.7 },
   buttonDisabled: { opacity: 0.35 },
   buttonLabel: { color: colors.accent, fontSize: 16, fontWeight: '700', letterSpacing: 1 },
-  /** 위험한 버튼 (탈퇴, 포기) */
+  /** 보조 버튼 글자: 주요 버튼(형광)과 구분되게 차분한 색 */
+  buttonSecondaryLabel: { color: colors.muted },
+  /** 위험한 버튼 (탈퇴) */
   buttonDanger: {
     alignSelf: 'flex-start',
     paddingHorizontal: 20,
@@ -62,9 +68,13 @@ export const common = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.danger,
-    backgroundColor: 'rgba(255, 75, 75, 0.12)',
+    backgroundColor: colors.dangerTint,
   },
   buttonDangerLabel: { color: colors.danger, fontSize: 16, fontWeight: '700' },
-  /** 선택된 칩·탭 */
-  selected: { backgroundColor: 'rgba(61, 255, 122, 0.18)', borderWidth: 1, borderColor: colors.accent },
+  /** 입력칸·칩·탭·카드의 기본 테두리 (선택돼도 크기가 바뀌지 않게 항상 1px) */
+  outlined: { borderWidth: 1, borderColor: colors.line },
+  /** 선택된 칩·탭·카드 (outlined와 함께 쓴다) */
+  selected: { backgroundColor: colors.accentTint, borderColor: colors.accent },
+  /** 입력칸 공통 */
+  input: { color: colors.text, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.background },
 });

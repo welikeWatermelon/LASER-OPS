@@ -32,3 +32,17 @@ describe('계정 API', () => {
     expect(calls[1].init.method).toBe('DELETE');
   });
 });
+
+describe('닉네임 예약어 안내', () => {
+  it.each([
+    ['게스트10', '게스트'],
+    ['요원123', '요원'],
+    ['탈퇴회원', '탈퇴'],
+    ['운영자님', '운영자'],
+    ['Admin_1', '운영자'],
+  ])('%s는 이유(%s)와 함께 막힌다', (name, word) => {
+    const r = checkNickname(name);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason.toLowerCase()).toContain(word.toLowerCase());
+  });
+});

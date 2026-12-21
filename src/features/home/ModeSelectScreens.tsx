@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, common, fonts } from '@/features/ui/theme';
@@ -10,9 +10,9 @@ import { ModeCard } from './HomeScreen';
 function ModeSelect({ code, title, children }: { code: string; title: string; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24, paddingLeft: insets.left + 24, paddingRight: insets.right + 24 }]}>
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24, paddingLeft: insets.left + 24, paddingRight: insets.right + 24 }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={12}>
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={() => router.back()} hitSlop={12}>
           <Text style={styles.back}>‹ 뒤로</Text>
         </Pressable>
         <View>
@@ -24,7 +24,7 @@ function ModeSelect({ code, title, children }: { code: string; title: string; ch
         <View style={styles.slot} />
       </View>
       <View style={styles.cards}>{children}</View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -49,11 +49,12 @@ export function MultiModeScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, gap: 24 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, gap: 24 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   back: { color: colors.subtext, fontSize: 15 },
   code: { color: colors.subtext, fontSize: 11, fontFamily: fonts.mono, letterSpacing: 2, textAlign: 'center' },
   title: { textAlign: 'center' },
   slot: { width: 48 },
-  cards: { flex: 1, flexDirection: 'row', gap: 16 },
+  cards: { flexGrow: 1, flexDirection: 'row', gap: 16 },
 });

@@ -42,7 +42,7 @@ export function describeAccountError(code: string | null): string {
     case 'NICKNAME_TAKEN':
       return '이미 쓰는 닉네임이에요';
     case 'BAD_NICKNAME':
-      return "쓸 수 없는 닉네임이에요. 한글·영문·숫자·_ 2~12자, '게스트'·'운영자'로 시작하는 이름은 안 돼요";
+      return '쓸 수 없는 닉네임이에요. 한글·영문·숫자·_ 2~12자이고, 자동으로 붙는 이름(게스트·요원 번호)이나 운영자처럼 보이는 이름은 안 돼요';
     case 'TOO_MANY_REQUESTS':
       return '너무 자주 바꿨어요. 잠시 후 다시 해 주세요';
     case 'UNAUTHORIZED':
