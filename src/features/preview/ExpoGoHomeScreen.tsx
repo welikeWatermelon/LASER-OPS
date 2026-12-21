@@ -56,6 +56,13 @@ export function ExpoGoHomeScreen() {
         >
           <Text style={styles.buttonLabel}>랭킹</Text>
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/duel')}
+          style={({ pressed }) => [styles.menuButton, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.buttonLabel}>1:1 대결</Text>
+        </Pressable>
       </View>
     </View>
   );

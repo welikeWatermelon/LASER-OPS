@@ -1,0 +1,293 @@
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useGameConfig } from '@/features/config/GameConfigProvider';
+import { colors, common } from '@/features/ui/theme';
+import {
+  BEST_OF_OPTIONS,
+  type DuelSettings,
+  describeRoomError,
+  type LobbyPlayer,
+  MAX_WAGER_LENGTH,
+  ROUND_SECONDS_OPTIONS,
+} from '@/net/roomClient';
+
+import { roomApi } from './roomApi';
+import { useDuelRoom } from './useDuelRoom';
+
+const STATUS_LABEL = { connecting: '연결 중', connected: '실시간 연결됨', reconnecting: '다시 연결하는 중', stopped: '연결 끊음' } as const;
+
+/**
+ * 화면 17 1:1 대결방 (대기실). 내 카드와 상대 자리가 VS로 마주 보고, 방장은 규칙을 정하고, 둘 다 준비하면 시작된다.
+ * 실제 경기 화면(AR·UWB)은 개발 빌드에서 붙인다. 여기서는 경기 메시지가 오는 것까지 보여준다.
+ */
+export function DuelLobbyScreen({ code }: { code: string }) {
+  const insets = useSafeAreaInsets();
+  const { config } = useGameConfig();
+  const { snapshot, connection } = useDuelRoom(code);
+  const { room, status, closed, lastError, matchEvents } = snapshot;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [weapon, setWeapon] = useState<string>(config.weapons[0]?.code ?? 'BASIC');
+
+  const me = room?.players.find((p) => p.isMe) ?? null;
+  const opponent = room?.players.find((p) => !p.isMe) ?? null;
+  const isHost = me?.isHost === true;
+  const waiting = room?.state === 'WAITING';
+
+  const leave = async () => {
+    await roomApi?.leave(code);
+    connection?.stop();
+    router.replace('/');
+  };
+
+  const share = () => {
+    const link = room?.joinUrl ? `\n${room.joinUrl}` : '';
+    void Share.share({ message: `LASER OPS 1:1 대결 초대! 방 코드 ${code}${link}` });
+  };
+
+  const change = async (patch: Partial<DuelSettings>) => {
+    if (!roomApi) return;
+    setActionError(null);
+    const result = await roomApi.updateSettings(code, patch);
+    if (result.kind === 'rejected') setActionError(describeRoomError(result.code));
+    if (result.kind === 'unreachable') setActionError(`서버에 연결하지 못했어요 (${result.reason})`);
+  };
+
+  const toggleReady = () => {
+    setActionError(null);
+    const sent = me?.ready ? connection?.setReady(false) : connection?.setReady(true, weapon);
+    if (!sent) setActionError('아직 실시간 연결이 안 됐어요. 잠시 후 다시 눌러 주세요');
+  };
+
+  const weaponName = (code: string | null) => (code ? (config.weapons.find((w) => w.code === code)?.name ?? code) : '-');
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32, paddingLeft: insets.left + 20, paddingRight: insets.right + 20 }]}
+    >
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" onPress={() => void leave()} hitSlop={12}>
+          <Text style={styles.link}>나가기</Text>
+        </Pressable>
+        <Text style={[styles.status, status === 'connected' ? styles.statusOk : styles.statusWarn]}>{STATUS_LABEL[status]}</Text>
+      </View>
+
+      <View style={styles.codeBox}>
+        <Text style={styles.codeLabel}>방 코드</Text>
+        <Text style={styles.code} accessibilityLabel={`방 코드 ${code.split('').join(' ')}`}>{code}</Text>
+        <Pressable accessibilityRole="button" onPress={share} style={({ pressed }) => [common.buttonSecondary, pressed && common.buttonPressed]}>
+          <Text style={common.buttonLabel}>코드 보내기</Text>
+        </Pressable>
+      </View>
+
+      {closed && (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>방장이 나가서 방이 닫혔어요.</Text>
+        </View>
+      )}
+
+      {room?.state === 'PLAYING' && (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>경기가 시작됐어요! 경기 화면(AR)은 개발 빌드에서 열려요.</Text>
+          {matchEvents.slice(-5).map((event, index) => (
+            <Text key={`${event.type}-${index}`} style={styles.event}>
+              {event.type}
+            </Text>
+          ))}
+        </View>
+      )}
+      {room?.state === 'FINISHED' && (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>경기가 끝났어요.</Text>
+        </View>
+      )}
+
+      <View style={styles.versus}>
+        <PlayerCard player={me} title="나" weaponName={weaponName} />
+        <Text style={styles.vs}>VS</Text>
+        <PlayerCard player={opponent} title="상대" weaponName={weaponName} />
+      </View>
+
+      {room && (
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>대결 규칙 {isHost ? '(방장만 바꿀 수 있어요)' : ''}</Text>
+          <WagerField value={room.settings.wager} editable={isHost && waiting} onSubmit={(wager) => void change({ wager })} />
+          <Choice
+            label="판 수"
+            options={BEST_OF_OPTIONS.map((n) => ({ value: n, label: `${n}판 ${Math.floor(n / 2) + 1}선승` }))}
+            value={room.settings.bestOf}
+            enabled={isHost && waiting}
+            onPick={(bestOf) => void change({ bestOf })}
+          />
+          <Choice
+            label="한 판"
+            options={ROUND_SECONDS_OPTIONS.map((n) => ({ value: n, label: `${n}초` }))}
+            value={room.settings.roundSeconds}
+            enabled={isHost && waiting}
+            onPick={(roundSeconds) => void change({ roundSeconds })}
+          />
+          <View style={styles.switchRow}>
+            <Text style={styles.fieldLabel}>스탯 통일</Text>
+            <Switch
+              value={room.settings.evenFooting}
+              disabled={!(isHost && waiting)}
+              onValueChange={(evenFooting) => void change({ evenFooting })}
+              accessibilityLabel="스탯 통일"
+            />
+          </View>
+        </View>
+      )}
+
+      {room && waiting && me && (
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>무기 고르고 준비</Text>
+          <View style={styles.chips}>
+            {config.weapons.map((w) => (
+              <Pressable
+                key={w.code}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: weapon === w.code, disabled: me.ready }}
+                disabled={me.ready}
+                onPress={() => setWeapon(w.code)}
+                style={[styles.chip, weapon === w.code && styles.chipSelected]}
+              >
+                <Text style={styles.chipLabel}>{w.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={toggleReady}
+            style={({ pressed }) => [me.ready ? common.buttonSecondary : common.button, styles.wide, pressed && common.buttonPressed]}
+          >
+            <Text style={common.buttonLabel}>{me.ready ? '준비 풀기' : '준비'}</Text>
+          </Pressable>
+          <Text style={styles.hint}>둘 다 준비하면 바로 시작해요. 방장이 규칙을 바꾸면 준비가 풀려요.</Text>
+        </View>
+      )}
+
+      {(actionError || lastError) && (
+        <Pressable accessibilityRole="button" onPress={() => { setActionError(null); connection?.clearError(); }}>
+          <Text style={styles.error}>{actionError ?? describeRoomError(lastError?.code ?? null)}</Text>
+        </Pressable>
+      )}
+    </ScrollView>
+  );
+}
+
+function PlayerCard({ player, title, weaponName }: { player: LobbyPlayer | null; title: string; weaponName: (c: string | null) => string }) {
+  return (
+    <View style={[styles.card, player?.ready && styles.cardReady]}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {player ? (
+        <>
+          <Text style={styles.cardName} numberOfLines={1}>
+            {player.nickname}
+          </Text>
+          <Text style={styles.cardMeta}>{player.isHost ? '방장' : '참가자'}</Text>
+          <Text style={[styles.cardMeta, player.ready && styles.readyText]}>{player.ready ? `준비 완료 · ${weaponName(player.weaponCode)}` : '준비 전'}</Text>
+        </>
+      ) : (
+        <Text style={styles.cardMeta}>기다리는 중…</Text>
+      )}
+    </View>
+  );
+}
+
+function WagerField({ value, editable, onSubmit }: { value: string; editable: boolean; onSubmit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>내기</Text>
+      <TextInput
+        value={draft}
+        editable={editable}
+        onChangeText={setDraft}
+        onEndEditing={() => {
+          if (draft !== value) onSubmit(draft);
+        }}
+        maxLength={MAX_WAGER_LENGTH * 2}
+        placeholder={editable ? '예: 설거지 일주일' : '내기 없음'}
+        placeholderTextColor={colors.subtext}
+        style={styles.input}
+        accessibilityLabel="내기 내용"
+      />
+    </View>
+  );
+}
+
+function Choice<T extends number>({
+  label,
+  options,
+  value,
+  enabled,
+  onPick,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: number;
+  enabled: boolean;
+  onPick: (v: T) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.chips}>
+        {options.map((o) => (
+          <Pressable
+            key={o.value}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: value === o.value, disabled: !enabled }}
+            disabled={!enabled || value === o.value}
+            onPress={() => onPick(o.value)}
+            style={[styles.chip, value === o.value && styles.chipSelected, !enabled && value !== o.value && styles.chipDisabled]}
+          >
+            <Text style={styles.chipLabel}>{o.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: 16 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  link: { color: colors.subtext, fontSize: 15 },
+  status: { fontSize: 12, fontWeight: '600' },
+  statusOk: { color: colors.success },
+  statusWarn: { color: colors.accent },
+  codeBox: { alignItems: 'center', gap: 8, padding: 16, borderRadius: 8, backgroundColor: colors.panel },
+  codeLabel: { color: colors.subtext, fontSize: 13 },
+  code: { color: colors.text, fontSize: 48, fontWeight: '800', letterSpacing: 12 },
+  notice: { padding: 14, borderRadius: 8, backgroundColor: colors.panelHighlight, gap: 4 },
+  noticeText: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  event: { color: colors.subtext, fontSize: 12 },
+  versus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  vs: { color: colors.accent, fontSize: 20, fontWeight: '900' },
+  card: { flex: 1, minHeight: 110, padding: 12, borderRadius: 8, backgroundColor: colors.panel, gap: 4, borderWidth: 1, borderColor: colors.panel },
+  cardReady: { borderColor: colors.success },
+  cardTitle: { color: colors.subtext, fontSize: 12 },
+  cardName: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  cardMeta: { color: colors.subtext, fontSize: 12 },
+  readyText: { color: colors.success },
+  panel: { padding: 16, borderRadius: 8, backgroundColor: colors.panel, gap: 12 },
+  panelTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  field: { gap: 6 },
+  fieldLabel: { color: colors.subtext, fontSize: 13 },
+  input: { color: colors.text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.background },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.background },
+  chipSelected: { backgroundColor: colors.accent },
+  chipDisabled: { opacity: 0.4 },
+  chipLabel: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  wide: { alignSelf: 'stretch', alignItems: 'center' },
+  hint: { color: colors.subtext, fontSize: 12 },
+  error: { color: colors.accent, fontSize: 14 },
+});
