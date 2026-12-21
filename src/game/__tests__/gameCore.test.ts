@@ -107,8 +107,24 @@ describe('발사 제한', () => {
       expect(shoot(lookRight(90), i * INTERVAL_MS)).toBe(true);
     }
     expect(core.getState().ammo).toBe(0);
-    expect(shoot(lookRight(0), 10_000)).toBe(false);
+    const last = (RIFLE.magazineSize - 1) * INTERVAL_MS;
+    // 다 쓰면 바로 장전: 장전 시간 동안은 못 쏜다
+    expect(core.getState().reloadingUntil).toBe(last + RIFLE.reloadMs);
+    expect(shoot(lookRight(0), last + RIFLE.reloadMs - 1)).toBe(false);
     expect(core.getState().targets).toHaveLength(1);
+    expect(shoot(lookRight(0), last + RIFLE.reloadMs)).toBe(true);
+    expect(core.getState().ammo).toBe(RIFLE.magazineSize - 1);
+  });
+
+  test('수동 장전: 가득이면 안 되고, 장전 중에는 못 쏜다', () => {
+    const { core, shoot } = setup([]);
+    expect(core.reload(0)).toBe(false);
+    shoot(lookRight(0), 0);
+    expect(core.reload(50)).toBe(true);
+    expect(core.reload(60)).toBe(false);
+    expect(shoot(lookRight(0), 500)).toBe(false);
+    core.settleReload(1050);
+    expect(core.getState()).toMatchObject({ ammo: RIFLE.magazineSize, reloadingUntil: null });
   });
 
   test('기본 무기 설정으로 탄창이 채워진다', () => {

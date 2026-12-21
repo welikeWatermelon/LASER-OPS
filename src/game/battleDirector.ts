@@ -1,0 +1,183 @@
+import type { Aim } from './aim';
+import { aimAtTargets } from './aim';
+import type { GameCore } from './gameCore';
+import type { LocalHitAuthority } from './hitAuthority';
+import { directionOf } from './lookSpace';
+import type { StageEnemy } from './storyStages';
+import type { EnemyStats, Target, Vec3 } from './types';
+
+/** 스토리·랭킹 한 판 기록이 공통으로 가진 것 */
+export type BattleRun = {
+  current: { status: string; wave: number };
+  waveReadyAt(): number;
+  fired(shotId: string): void;
+  hit(shotId: string, killed: boolean, now: number): void;
+  damaged(amount: number, now: number): void;
+};
+
+/**
+ * 적 행동 값. **기획 확정 전 임시 값**이다 (스펙 SGL-01: 적은 항상 플레이어 주변 2~5m).
+ * 적 AI가 정해지면 게임 설정(enemies)으로 옮긴다 (CLAUDE.md 원칙 3, 앱 이슈 #33)
+ */
+export const ENEMY_BEHAVIOR = {
+  spawnDistanceM: [4.2, 5],
+  stopDistanceM: 2,
+  approachMps: 0.22,
+  /** 처음 바라본 방향 기준 좌우로 이 각도 안에 나온다 */
+  spreadDeg: 60,
+  pitchDeg: [-6, 10],
+  /** 멈춘 뒤 이 간격으로 공격 */
+  attackEveryMs: 3_000,
+  attackDamage: 10,
+} as const;
+
+export type BattleEnemy = {
+  id: string;
+  code: string;
+  name: string;
+  heading: number;
+  pitch: number;
+  distance: number;
+  radius: number;
+  maxHp: number;
+  nextAttackAt: number | null;
+};
+
+/**
+ * 카메라 전투 진행: 웨이브마다 적을 내보내고, 다가오게 하고, 가까이 오면 공격하게 한다.
+ * 명중은 게임 코어(LocalHitAuthority)가 확정하고, 여기서는 처치를 한 판 기록(StoryRun·RankingRun)에 넘긴다.
+ * 시간·난수·id는 밖에서 넣는다 (테스트를 위해). React Native를 쓰지 않는다.
+ */
+export class BattleDirector {
+  private enemies: BattleEnemy[] = [];
+  private spawnedWave: number | null = null;
+  private lastTickAt: number | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly core: GameCore,
+    authority: LocalHitAuthority,
+    private readonly run: BattleRun,
+    private readonly options: {
+      enemyStats: readonly EnemyStats[];
+      /** 지금 웨이브에 나올 적 */
+      waveSpec: () => readonly StageEnemy[];
+      /** 시작할 때 바라본 수평 각도 (라디안) */
+      originHeading: number;
+      random?: () => number;
+      newId: () => string;
+      now: () => number;
+    },
+  ) {
+    authority.onHit((hit) => {
+      const killed = hit.remainingHp <= 0;
+      this.run.hit(hit.shotId, killed, this.options.now());
+      if (killed) this.enemies = this.enemies.filter((e) => e.id !== hit.targetId);
+      this.emit();
+    });
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  get visibleEnemies(): readonly BattleEnemy[] {
+    return this.enemies;
+  }
+
+  /** 적의 지금 위치 (m, 세계 좌표. 플레이어가 원점) */
+  positionOf(enemy: BattleEnemy): Vec3 {
+    const d = directionOf(enemy.heading, enemy.pitch);
+    return [d[0] * enemy.distance, d[1] * enemy.distance, d[2] * enemy.distance];
+  }
+
+  /** 지금 HP (게임 코어가 가진 값) */
+  hpOf(enemy: BattleEnemy): number {
+    return this.core.getState().targets.find((t) => t.id === enemy.id)?.hp ?? 0;
+  }
+
+  /** 지금 조준 방향으로 쏘면 어떻게 잴지 (조준점이 적 위에 있는지 표시에도 쓴다) */
+  aim(forward: Vec3): Aim | null {
+    const targets: Target[] = this.enemies.map((e) => ({
+      id: e.id,
+      kind: e.code,
+      position: this.positionOf(e),
+      radius: e.radius,
+      hp: this.hpOf(e),
+    }));
+    return aimAtTargets({ position: [0, 0, 0], forward }, targets);
+  }
+
+  /** 발사. 쐈으면 true (연사 속도·탄창·장전은 게임 코어가 막는다) */
+  fire(forward: Vec3): boolean {
+    const now = this.options.now();
+    if (this.run.current.status !== 'PLAYING') return false;
+    const fired = this.core.fire(this.aim(forward), now);
+    const shotId = this.core.getState().lastShot?.shotId;
+    if (fired && shotId) this.run.fired(shotId);
+    this.emit();
+    return fired;
+  }
+
+  /** 시간이 흐른다: 웨이브 내보내기, 다가오기, 공격 */
+  tick(now: number): void {
+    if (this.run.current.status !== 'PLAYING') return;
+    const dt = this.lastTickAt === null ? 0 : Math.max(0, Math.min(500, now - this.lastTickAt));
+    this.lastTickAt = now;
+    this.core.settleReload(now);
+
+    const wave = this.run.current.wave;
+    if (this.spawnedWave !== wave && now >= this.run.waveReadyAt()) {
+      this.spawnedWave = wave;
+      this.spawn();
+    }
+
+    const { stopDistanceM, approachMps, attackEveryMs, attackDamage } = ENEMY_BEHAVIOR;
+    for (const enemy of this.enemies) {
+      if (enemy.distance > stopDistanceM) {
+        enemy.distance = Math.max(stopDistanceM, enemy.distance - (approachMps * dt) / 1000);
+        if (enemy.distance === stopDistanceM) enemy.nextAttackAt = now + attackEveryMs;
+      } else if (enemy.nextAttackAt !== null && now >= enemy.nextAttackAt) {
+        enemy.nextAttackAt = now + attackEveryMs;
+        this.run.damaged(attackDamage, now);
+        if (this.run.current.status !== 'PLAYING') break;
+      }
+    }
+    this.emit();
+  }
+
+  private spawn() {
+    const random = this.options.random ?? Math.random;
+    const { spawnDistanceM, spreadDeg, pitchDeg } = ENEMY_BEHAVIOR;
+    const specs = this.options.waveSpec().flatMap((s) => Array.from({ length: s.count }, () => s.code));
+    const n = specs.length;
+    specs.forEach((code, i) => {
+      const stats = this.options.enemyStats.find((e) => e.code === code);
+      // 설정 검증을 거친 스테이지라 생기면 안 된다. 다른 적으로 바꾸면 HP가 달라 서버 검증과 어긋나서 바로 알린다
+      if (!stats) throw new Error(`게임 설정에 없는 적 코드: ${code}`);
+      // 좌우로 고르게 펼치고 조금씩 흔든다
+      const slot = n === 1 ? 0.5 : i / (n - 1);
+      const headingDeg = -spreadDeg + slot * 2 * spreadDeg + (random() - 0.5) * (spreadDeg / Math.max(1, n));
+      const enemy: BattleEnemy = {
+        id: this.options.newId(),
+        code: stats.code,
+        name: stats.name,
+        heading: this.options.originHeading + (headingDeg * Math.PI) / 180,
+        pitch: ((pitchDeg[0] + random() * (pitchDeg[1] - pitchDeg[0])) * Math.PI) / 180,
+        distance: spawnDistanceM[0] + random() * (spawnDistanceM[1] - spawnDistanceM[0]),
+        radius: stats.radiusM,
+        maxHp: stats.hp,
+        nextAttackAt: null,
+      };
+      this.core.addTarget({ id: enemy.id, kind: enemy.code, position: this.positionOf(enemy), radius: enemy.radius, hp: stats.hp });
+      this.enemies.push(enemy);
+    });
+  }
+
+  private emit() {
+    this.listeners.forEach((l) => l());
+  }
+}

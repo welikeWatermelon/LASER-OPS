@@ -59,7 +59,7 @@ export const common = StyleSheet.create({
   buttonDisabled: { opacity: 0.35 },
   buttonLabel: { color: colors.accent, fontSize: 16, fontWeight: '700', letterSpacing: 1 },
   /** 보조 버튼 글자: 주요 버튼(형광)과 구분되게 차분한 색 */
-  buttonSecondaryLabel: { color: colors.muted },
+  buttonSecondaryLabel: { color: colors.muted, fontSize: 16, fontWeight: '700', letterSpacing: 1 },
   /** 위험한 버튼 (탈퇴) */
   buttonDanger: {
     alignSelf: 'flex-start',

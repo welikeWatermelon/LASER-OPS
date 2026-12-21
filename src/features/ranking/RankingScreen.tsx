@@ -1,5 +1,5 @@
 import { randomUUID } from 'expo-crypto';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -83,9 +83,12 @@ export function RankingScreen() {
     }
   };
 
-  useEffect(() => {
-    void load(period);
-  }, [load, period]);
+  // 전투에서 돌아오면 방금 낸 기록이 보이게 화면에 들어올 때마다 다시 읽는다
+  useFocusEffect(
+    useCallback(() => {
+      void load(period);
+    }, [load, period]),
+  );
 
   // 화면을 떠나면 늦게 온 응답은 버린다
   useEffect(
@@ -128,6 +131,15 @@ export function RankingScreen() {
           </Pressable>
         ))}
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="랭킹 모드 출격"
+        onPress={() => router.push({ pathname: '/battle', params: { mode: 'ranking' } })}
+        style={({ pressed }) => [common.button, styles.start, pressed && common.buttonPressed]}
+      >
+        <Text style={common.buttonLabel}>출격 ▶ 끝없는 웨이브</Text>
+      </Pressable>
 
       {pendingNotice && <Text style={styles.reason}>{pendingNotice}</Text>}
       {SHOW_DEV_TOOLS && (
@@ -210,6 +222,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { color: colors.subtext, fontSize: 15 },
   tabs: { flexDirection: 'row', gap: 8 },
+  start: { alignSelf: 'stretch', alignItems: 'center', marginBottom: 8 },
   tab: { ...common.outlined, flex: 1, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.panel, alignItems: 'center' },
   tabSelected: common.selected,
   tabLabel: { color: colors.subtext, fontSize: 15, fontWeight: '600' },

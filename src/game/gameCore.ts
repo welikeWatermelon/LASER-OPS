@@ -14,6 +14,8 @@ export type GameState = {
   readonly targets: readonly Target[];
   readonly weapon: WeaponStats;
   readonly ammo: number;
+  /** 장전이 끝나는 시각. 장전 중이 아니면 null (탄창을 다 쓰면 바로 장전을 시작한다) */
+  readonly reloadingUntil: number | null;
   readonly lastFiredAt: number | null;
   readonly lastShot: LastShot | null;
 };
@@ -35,6 +37,7 @@ export class GameCore {
       targets: [],
       weapon,
       ammo: weapon.magazineSize,
+      reloadingUntil: null,
       lastFiredAt: null,
       lastShot: null,
     };
@@ -63,19 +66,25 @@ export class GameCore {
     this.update({ targets: [...this.state.targets, target] });
   }
 
+  /** 상태를 바꾸지 않는다 (렌더 중에 불러도 안전). 장전이 끝난 시각이 지났으면 찬 탄창으로 본다 */
   canFire(now: number): boolean {
-    const { ammo, lastFiredAt, weapon } = this.state;
-    if (ammo <= 0) return false;
+    const { ammo, lastFiredAt, weapon, reloadingUntil } = this.state;
+    const reloaded = reloadingUntil !== null && now >= reloadingUntil;
+    if ((reloadingUntil !== null && !reloaded) || (!reloaded && ammo <= 0)) return false;
     return lastFiredAt === null || now - lastFiredAt >= 60_000 / weapon.rpm;
   }
 
   /** 발사했으면 true. 연사 속도 초과나 탄창 0이면 아무 일도 하지 않고 false */
   fire(aim: Aim | null, now: number): boolean {
     if (!this.canFire(now)) return false;
+    this.settleReload(now);
 
     const shotId = this.createShotId();
+    const ammo = this.state.ammo - 1;
     this.update({
-      ammo: this.state.ammo - 1,
+      ammo,
+      // 마지막 한 발을 쏘면 바로 장전
+      reloadingUntil: ammo === 0 ? now + this.state.weapon.reloadMs : null,
       lastFiredAt: now,
       lastShot: { shotId, aim, hit: false },
     });
@@ -91,6 +100,21 @@ export class GameCore {
       this.authority?.submit(shot);
     }
     return true;
+  }
+
+  /** 수동 장전 (GAME-03). 탄창이 가득이거나 이미 장전 중이면 false */
+  reload(now: number): boolean {
+    this.settleReload(now);
+    const { ammo, weapon, reloadingUntil } = this.state;
+    if (reloadingUntil !== null || ammo >= weapon.magazineSize) return false;
+    this.update({ reloadingUntil: now + weapon.reloadMs });
+    return true;
+  }
+
+  /** 장전이 끝났으면 탄창을 채운다. 화면이 주기적으로 불러 HUD를 맞춘다 */
+  settleReload(now: number): void {
+    const { reloadingUntil, weapon } = this.state;
+    if (reloadingUntil !== null && now >= reloadingUntil) this.update({ ammo: weapon.magazineSize, reloadingUntil: null });
   }
 
   private applyHit = (hit: HitConfirmed): void => {

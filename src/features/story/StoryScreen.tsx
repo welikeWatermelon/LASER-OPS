@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useGameConfig } from '@/features/config/GameConfigProvider';
 import { useSession } from '@/features/session/SessionProvider';
-import { isExpoGo } from '@/features/runtime';
 import { colors, common } from '@/features/ui/theme';
 import { enemyCount } from '@/game/storyStages';
 import { API_BASE_URL, isLocalServer } from '@/net/apiBaseUrl';
@@ -22,7 +21,7 @@ type Load = { kind: 'loading' } | { kind: 'ok'; board: StoryBoard } | { kind: 'e
 /**
  * 화면 4 스토리 스테이지 선택. 챕터별 스테이지, 잠김·열림·클리어, 별, 최고 기록.
  * 들어올 때마다 폰에 쌓인 결과를 먼저 보내고(story.md 큐 규칙) 서버 진행도로 그린다.
- * 스테이지 전투(AR)는 개발 빌드에서 붙인다.
+ * 출격하면 카메라 전투 화면(/battle)으로 간다. 돌아오면 진행도를 다시 읽는다.
  */
 export function StoryScreen() {
   const insets = useSafeAreaInsets();
@@ -185,10 +184,15 @@ export function StoryScreen() {
             웨이브 {stageView.waveCount}개 · 적 {stageView.enemyCount}마리
             {stageDef ? ` · 별: 클리어, HP ${Math.round(stageDef.stars.minHpRatio * 100)}% 이상, 명중률 ${Math.round(stageDef.stars.minAccuracy * 100)}% 이상` : ''}
           </Text>
-          {isExpoGo ? (
-            <Text style={styles.hint}>AR 전투는 개발 빌드에서 열려요.</Text>
-          ) : (
-            <Text style={styles.hint}>스테이지 전투 화면은 다음 작업에서 붙여요.</Text>
+          {stageDef && !configMismatch && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${stageView.code} 출격`}
+              onPress={() => router.push({ pathname: '/battle', params: { mode: 'story', stage: stageDef.code } })}
+              style={({ pressed }) => [common.button, pressed && common.buttonPressed]}
+            >
+              <Text style={common.buttonLabel}>출격 ▶</Text>
+            </Pressable>
           )}
           {!stageDef && !configReloading && !reloadPending && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 연결을 확인하고 다시 열어 주세요</Text>}
           {__DEV__ && isLocalServer(API_BASE_URL) && stageDef && (
