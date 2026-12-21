@@ -154,6 +154,24 @@ export class SessionManager {
     }
   }
 
+  /** 서버가 바꾼 계정 정보(닉네임 등)를 반영한다 */
+  updateUser(user: UserInfo): SessionState {
+    this.user = user;
+    return { status: 'signed-in', user };
+  }
+
+  /**
+   * 이 기기의 계정을 잊는다 (탈퇴한 뒤). 토큰을 지우고, 다음 [start]가 새 게스트를 만든다.
+   * 이미 돌고 있는 refresh가 끝나기를 기다린 뒤 지운다 (그 결과가 지운 토큰을 되살리지 않게)
+   */
+  async forgetAccount(): Promise<void> {
+    await this.inFlight?.catch(() => undefined);
+    this.access = null;
+    this.refreshToken = null;
+    this.user = null;
+    await this.clearSavedToken();
+  }
+
   get currentUser(): UserInfo | null {
     return this.user;
   }

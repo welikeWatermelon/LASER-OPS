@@ -25,7 +25,7 @@ export type AuthApi = {
   me(accessToken: string): Promise<ApiResult<UserInfo>>;
 };
 
-function parseUser(raw: unknown): UserInfo | null {
+export function parseUser(raw: unknown): UserInfo | null {
   if (!isRecord(raw)) return null;
   const { id, nickname, isGuest, createdAt } = raw;
   if (!isText(id) || !isText(nickname) || typeof isGuest !== 'boolean' || !isText(createdAt)) return null;
