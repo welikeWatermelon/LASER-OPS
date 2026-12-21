@@ -1,14 +1,16 @@
+import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { authorizedRequest } from '@/features/api';
 import { useGameConfig } from '@/features/config/GameConfigProvider';
+import { useSession } from '@/features/session/SessionProvider';
 import { colors, common } from '@/features/ui/theme';
-import { createRankingApi, type MyRanking, type RankingBoard, type RankingPeriod } from '@/net/rankingClient';
+import type { MyRanking, RankingBoard, RankingPeriod } from '@/net/rankingClient';
 
-const rankingApi = authorizedRequest ? createRankingApi(authorizedRequest) : null;
+import { rankingApi, rankingQueue } from './rankingServices';
+import { simulateRanking } from './simulateRanking';
 
 type Loaded = { board: RankingBoard; mine: MyRanking };
 type ViewState = { status: 'loading' } | { status: 'loaded'; data: Loaded } | { status: 'failed'; reason: string };
@@ -26,6 +28,11 @@ export function RankingScreen() {
   const [view, setView] = useState<ViewState>({ status: 'loading' });
   /** 마지막으로 보낸 요청 번호. 탭을 빠르게 바꾸거나 새로고침을 여러 번 눌러도 마지막 요청 결과만 쓴다 */
   const latestRequest = useRef(0);
+  const { state: session } = useSession();
+  const userId = session?.status === 'signed-in' ? session.user.id : null;
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
+  const [simulating, setSimulating] = useState(false);
+  const simulatingRef = useRef(false);
 
   const load = useCallback(async (target: RankingPeriod) => {
     const requestId = ++latestRequest.current;
@@ -37,11 +44,34 @@ export function RankingScreen() {
       return;
     }
     settle({ status: 'loading' });
+    // 쌓여 있던 기록을 먼저 보내야 내 순위가 맞다
+    if (userId) {
+      const report = await rankingQueue.flush(userId);
+      if (requestId === latestRequest.current) {
+        setPendingNotice(report.remaining > 0 ? `보내지 못한 기록 ${report.remaining}개가 있어요. 연결되면 다시 보낼게요` : null);
+      }
+    }
     const [board, mine] = await Promise.all([rankingApi.top(target), rankingApi.mine(target)]);
     if (board.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(board) });
     if (mine.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(mine) });
     settle({ status: 'loaded', data: { board: board.value, mine: mine.value } });
-  }, []);
+  }, [userId]);
+
+  /** 개발 모드 전용: 가짜 한 판(웨이브 5개)을 큐로 보내고 랭킹을 다시 읽는다 */
+  const simulate = async () => {
+    if (!userId || simulatingRef.current) return;
+    simulatingRef.current = true;
+    setSimulating(true);
+    try {
+      const run = simulateRanking(config, 5, Date.now()).result(randomUUID());
+      if (run) await rankingQueue.add(userId, run);
+      await load(period);
+      AccessibilityInfo.announceForAccessibility('가짜 기록을 보냈어요');
+    } finally {
+      simulatingRef.current = false;
+      setSimulating(false);
+    }
+  };
 
   useEffect(() => {
     void load(period);
@@ -88,6 +118,19 @@ export function RankingScreen() {
           </Pressable>
         ))}
       </View>
+
+      {pendingNotice && <Text style={styles.reason}>{pendingNotice}</Text>}
+      {__DEV__ && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: simulating || !userId }}
+          disabled={simulating || !userId}
+          onPress={() => void simulate()}
+          style={({ pressed }) => [common.buttonSecondary, (simulating || !userId) && common.buttonDisabled, pressed && common.buttonPressed]}
+        >
+          <Text style={common.buttonLabel}>개발용 가짜 기록 (웨이브 5)</Text>
+        </Pressable>
+      )}
 
       {view.status === 'loading' && <ActivityIndicator accessibilityLabel="불러오는 중" color={colors.accent} style={styles.center} />}
 

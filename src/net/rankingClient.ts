@@ -54,14 +54,40 @@ export function parseMyRanking(raw: unknown): MyRanking | null {
   return { period: raw.period, totalPlayers: raw.totalPlayers, rank, bestWave, weaponCode };
 }
 
+/** POST /ranking/runs 본문 (ranking.md) */
+export type RankingRunInput = {
+  runId: string;
+  configVersion: number;
+  weaponCode: string;
+  bestWave: number;
+  score: number;
+  playMs: number;
+  shots: number;
+  kills: number;
+  waveDurationsMs: number[];
+};
+
+/** 서버는 인정 여부(VALID/SUSPECT)를 알려주지 않는다 (ranking.md) */
+export type RankingRunAnswer = { runId: string; bestWave: number; score: number };
+
+export function parseRankingRunAnswer(raw: unknown): RankingRunAnswer | null {
+  if (!isRecord(raw)) return null;
+  const { runId, bestWave, score } = raw;
+  if (!isText(runId) || !isInt(bestWave) || !isInt(score)) return null;
+  return { runId, bestWave, score };
+}
+
 export type RankingApi = {
   top(period: RankingPeriod): Promise<ApiResult<RankingBoard>>;
   mine(period: RankingPeriod): Promise<ApiResult<MyRanking>>;
+  submit(run: RankingRunInput): Promise<ApiResult<RankingRunAnswer>>;
 };
 
 export function createRankingApi(request: AuthorizedRequest): RankingApi {
   return {
     top: (period) => request(`/ranking?period=${period}`, { method: 'GET' }, parseRankingBoard),
     mine: (period) => request(`/ranking/me?period=${period}`, { method: 'GET' }, parseMyRanking),
+    submit: (run) =>
+      request('/ranking/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(run) }, parseRankingRunAnswer),
   };
 }
