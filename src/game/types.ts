@@ -1,0 +1,26 @@
+export type Vec3 = readonly [x: number, y: number, z: number];
+
+export type CameraPose = {
+  position: Vec3;
+  /** 카메라가 보는 방향 */
+  forward: Vec3;
+};
+
+export type Target = {
+  id: string;
+  kind: string;
+  /** 대상 중심 (월드 좌표, m) */
+  position: Vec3;
+  /** 판정 반지름 (m) */
+  radius: number;
+  hp: number;
+};
+
+export type WeaponStats = {
+  code: string;
+  name: string;
+  damage: number;
+  /** 분당 발사 수 */
+  rpm: number;
+  magazineSize: number;
+};

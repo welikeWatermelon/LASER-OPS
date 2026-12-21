@@ -62,8 +62,12 @@ docs/                 기준 문서
 
 ## 버전 기록
 
-- Expo SDK: (첫 세팅 세션에서 기록, 근거 링크 포함)
-- @reactvision/react-viro: (첫 세팅 세션에서 기록)
+2026-12-21 확인. 올릴 때는 아래 근거 문서의 지원 표를 먼저 보고 Expo·RN·Viro를 같이 맞춘다.
+
+- Expo SDK: **58** (React Native 0.88, React 19.3, New Architecture 필수)
+  - 근거: [ViroReact 설치 문서](https://viro-community.readme.io/docs/installation-instructions) — "ViroReact 3.2, 3.3, 3.4 and 3.5 … require React Native 0.88 and Expo SDK 58, with the New Architecture (Fabric)"
+  - 근거: [Expo 연동 문서](https://viro-community.readme.io/docs/integrating-with-expo) — peer 범위 `expo >=58.0.0 <59.0.0`, `react-native >=0.88.0 <0.89.0`. Expo Go 미지원
+- @reactvision/react-viro: **3.5.1** ([릴리스](https://github.com/ReactVision/viro/releases/tag/v3.5.1)). Expo SDK 57은 3.1.x에 머물러야 한다
 
 ## 브랜치·커밋
 
