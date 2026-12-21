@@ -1,0 +1,18 @@
+{
+  "$comment": "3D 에셋 예산과 이름 규칙 (dev/orders/002 '에셋 조건'). scripts/check-models.mjs가 CI에서 검사한다. 새 GLB를 넣으면 여기에도 적는다",
+  "maxFileBytes": 5242880,
+  "models": {
+    "weapon/pistol.glb": {
+      "label": "1인칭 총 (손+권총)",
+      "maxTriangles": 15000,
+      "maxTextureSize": 2048,
+      "animations": ["Idle", "Fire", "FireEmpty", "Reload", "ReloadEmpty", "AimIn", "AimOut"],
+      "nodes": []
+    },
+    "enemy/drone/model.glb": { "label": "정찰 드론 (DRONE)", "maxTriangles": 3000, "maxTextureSize": 1024, "animations": [], "nodes": ["Propeller_1", "Propeller_2", "Propeller_3", "Propeller_4"] },
+    "enemy/sentry/model.glb": { "label": "센트리 건 (RANGED)", "maxTriangles": 5000, "maxTextureSize": 1024, "animations": [], "nodes": ["Turret"] },
+    "enemy/dog/model.glb": { "label": "4족 로봇견 (CHARGER)", "maxTriangles": 6000, "maxTextureSize": 1024, "animations": ["Run", "Attack", "Hit", "Death"], "nodes": [] },
+    "enemy/tank/model.glb": { "label": "무인 전차 (TANK)", "maxTriangles": 8000, "maxTextureSize": 2048, "animations": [], "nodes": ["Track_L", "Track_R", "ArmorPlate_1", "ArmorPlate_2", "ArmorPlate_3", "ArmorPlate_4"] },
+    "enemy/mech/model.glb": { "label": "2족 메크 (BOSS)", "maxTriangles": 15000, "maxTextureSize": 2048, "animations": ["Idle", "Walk", "Attack", "Hit", "Death"], "nodes": [] }
+  }
+}

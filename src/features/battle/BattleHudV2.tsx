@@ -4,6 +4,7 @@ import { AccessibilityInfo, Alert, Pressable, StyleSheet, useWindowDimensions, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type HudTheme, useHudTheme } from '@/features/ui/hudTheme';
+import { GunViewmodel } from '@/gfx/GunViewmodel';
 import { isWithinHitCone } from '@/game/aim';
 import type { BattleDirector, BattleEnemy, BattleEvent } from '@/game/battleDirector';
 import type { GameCore } from '@/game/gameCore';
@@ -102,6 +103,8 @@ export function BattleHudV2({
     aimedUntil: 0,
     aimedFrom: null as { enemyId: string; position: Vec3 } | null,
     wasReloading: false,
+    /** 3D 총 화면의 초당 프레임 (개발 확인용) */
+    fps: 0,
   });
   const coreState = useSyncExternalStore(core.subscribe, core.getState);
   // 남은 타이머 정리 (진동·결과 넘기기)
@@ -352,10 +355,23 @@ export function BattleHudV2({
         </View>
       )}
 
-      {/* 1인칭 총 (아래 가운데) */}
-      <View pointerEvents="none" style={[styles.abs, { left: cx - 100, bottom: -10 }]}>
-        <GunSilhouette theme={theme} pose={gunPose} flash={now < fxNow.muzzleUntil} />
-      </View>
+      {/* 1인칭 총: 3D 뷰모델 (expo-gl). 못 그리면 2D 총 */}
+      <GunViewmodel
+        core={core}
+        clock={clock}
+        aiming={aiming}
+        onFps={__DEV__ ? (v) => (fxNow.fps = v) : undefined}
+        fallback={
+          <View pointerEvents="none" style={[styles.abs, { left: cx - 100, bottom: -10 }]}>
+            <GunSilhouette theme={theme} pose={gunPose} flash={now < fxNow.muzzleUntil} />
+          </View>
+        }
+      />
+      {__DEV__ && fxNow.fps > 0 && (
+        <View pointerEvents="none" style={[styles.abs, { left, bottom: 4 }]}>
+          <HudText theme={theme} size={11} weight="semibold">{`GL ${fxNow.fps}fps`}</HudText>
+        </View>
+      )}
 
       {/* 왼쪽 위: 일시정지 */}
       <Pressable
