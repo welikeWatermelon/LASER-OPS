@@ -26,10 +26,13 @@ const isPositiveInt = (value: unknown): value is number =>
 const isPositiveNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+/** 결과 제출(랭킹·스토리)과 FIRE가 이 모양만 받는다 (game-config.md 값 규칙) */
+const WEAPON_CODE = /^[A-Z0-9_]{1,32}$/;
+
 function parseWeapon(raw: unknown): WeaponStats | null {
   if (!isRecord(raw)) return null;
   const { code, name, damage, rpm, magazineSize, reloadMs } = raw;
-  if (!isText(code) || !isText(name)) return null;
+  if (!isText(code) || !WEAPON_CODE.test(code) || !isText(name)) return null;
   if (![damage, rpm, magazineSize, reloadMs].every(isPositiveInt)) return null;
   return {
     code,

@@ -22,6 +22,8 @@ export const MAX_ENEMIES_PER_WAVE = 200;
 export const PLAYER_MAX_HP = 100;
 
 const CODE = /^[0-9A-Za-z_-]{1,32}$/;
+/** 서버 Kotlin isBlank와 같은 공백 (Java isWhitespace ∪ isSpaceChar). JS trim과는 다르다 (FEFF 등) */
+const BLANK = /^[\t\n\u000B\f\r\u001C-\u001F\p{Zs}\u2028\u2029]*$/u;
 
 type UnknownRecord = Record<string, unknown>;
 const isRecord = (v: unknown): v is UnknownRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -36,7 +38,7 @@ function parseStage(raw: unknown, enemyCodes: Set<string>): StageDef | null {
   const chapter = positiveInt(raw.chapter);
   const order = positiveInt(raw.order);
   if (typeof code !== 'string' || !CODE.test(code)) return null;
-  if (typeof name !== 'string' || name.trim().length === 0) return null;
+  if (typeof name !== 'string' || BLANK.test(name)) return null;
   if (chapter === null || order === null) return null;
   if (!Array.isArray(waves) || waves.length === 0 || waves.length > MAX_WAVES) return null;
 

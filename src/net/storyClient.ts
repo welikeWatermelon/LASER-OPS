@@ -79,7 +79,7 @@ export function parseStoryAnswer(raw: unknown): StoryResultAnswer | null {
   if (!isRecord(raw)) return null;
   const { resultId, stageCode, cleared, accepted, stars, bestStars, unlocked } = raw;
   if (!isText(resultId) || !isText(stageCode) || typeof cleared !== 'boolean' || typeof accepted !== 'boolean') return null;
-  if (!isCount(stars) || !isCount(bestStars) || !Array.isArray(unlocked) || !unlocked.every(isText)) return null;
+  if (!isCount(stars) || stars > 3 || !isCount(bestStars) || bestStars > 3 || !Array.isArray(unlocked) || !unlocked.every(isText)) return null;
   return { resultId, stageCode, cleared, accepted, stars, bestStars, unlocked: unlocked as string[] };
 }
 

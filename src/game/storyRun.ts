@@ -14,14 +14,25 @@ export type StoryRunState = {
   status: 'PLAYING' | 'CLEARED' | 'FAILED';
 };
 
+/** 서버가 웨이브 하나를 이보다 빨리 깨면 의심으로 본다 (story.md) */
+export const MIN_WAVE_MS = 3_000;
+/** 웨이브가 시작되고 적이 나오기까지. 이 사이에 "웨이브 N" 안내를 보여준다 (MIN_WAVE_MS 이상이라 정상 플레이가 의심받지 않는다) */
+export const WAVE_INTRO_MS = MIN_WAVE_MS;
+/** 서버가 받는 한 판 최대 시간 (story.md). 넘으면 결과를 내지 않는다 */
+export const MAX_PLAY_MS = 2 * 60 * 60 * 1000;
+
 /**
- * 스토리 스테이지 한 판의 기록. AR 화면은 발사·명중·처치·피격만 알려주고,
+ * 스토리 스테이지 한 판의 기록. AR 화면은 발사·맞힘·처치·피격만 알려주고,
  * 웨이브 진행·클리어·실패·결과 제출 값은 여기서 정한다 (싱글은 앱이 판정. CLAUDE.md 원칙 1).
- * 시간은 밖에서 넣는다 (테스트를 위해). React Native를 쓰지 않는다.
+ * - 발사와 맞힘은 **shotId로** 센다. 판정 주체가 맞힘을 발사보다 먼저 알려줘도(LocalHitAuthority는 동기) 맞게 센다
+ * - 시간은 밖에서 넣는다. 벽시계가 뒤로 가도 되게 단조 시계(performance.now 기준 등)를 쓰는 걸 권한다
+ * React Native를 쓰지 않는다.
  */
 export class StoryRun {
   private state: StoryRunState;
   private readonly waveDurations: number[] = [];
+  private readonly shotIds = new Set<string>();
+  private readonly hitShotIds = new Set<string>();
   private waveStartedAt: number;
   private endedAt: number | null = null;
 
@@ -57,21 +68,29 @@ export class StoryRun {
     return this.stage.waves[this.state.wave]?.enemies ?? [];
   }
 
-  fired() {
-    if (this.state.status !== 'PLAYING') return;
-    this.state = { ...this.state, shots: this.state.shots + 1 };
+  /** 지금 웨이브의 적을 이때부터 내보낸다 (그 전에는 웨이브 안내) */
+  waveReadyAt() {
+    return this.waveStartedAt + WAVE_INTRO_MS;
+  }
+
+  fired(shotId: string) {
+    this.countShot(shotId);
   }
 
   /** 적에게 맞힘. 쓰러뜨렸으면 killed */
-  hit(killed: boolean, now: number) {
+  hit(shotId: string, killed: boolean, now: number) {
     if (this.state.status !== 'PLAYING') return;
-    this.state = { ...this.state, hits: Math.min(this.state.hits + 1, this.state.shots) };
+    this.countShot(shotId);
+    if (!this.hitShotIds.has(shotId)) {
+      this.hitShotIds.add(shotId);
+      this.state = { ...this.state, hits: this.state.hits + 1 };
+    }
     if (!killed) return;
     const remaining = this.state.remainingInWave - 1;
     this.state = { ...this.state, kills: this.state.kills + 1, remainingInWave: remaining };
     if (remaining > 0) return;
     // 웨이브를 깼다
-    this.waveDurations.push(now - this.waveStartedAt);
+    this.waveDurations.push(Math.max(0, now - this.waveStartedAt));
     this.waveStartedAt = now;
     const next = this.state.wave + 1;
     if (next >= this.stage.waves.length) {
@@ -106,9 +125,11 @@ export class StoryRun {
     return starsFor(this.stage, { cleared: status === 'CLEARED', hpLeft: hp, maxHp: PLAYER_MAX_HP, shots, hits });
   }
 
-  /** 끝났으면 서버에 낼 결과 (POST /story/results). 아직이면 null */
+  /** 끝났으면 서버에 낼 결과 (POST /story/results). 아직이거나 서버가 받지 않는 길이(2시간 초과)면 null */
   result(resultId: string): StoryResultInput | null {
     if (this.state.status === 'PLAYING' || this.endedAt === null) return null;
+    const playMs = Math.max(1, this.endedAt - this.startedAt);
+    if (playMs > MAX_PLAY_MS) return null;
     const { status, shots, hits, kills, hp } = this.state;
     return {
       resultId,
@@ -116,7 +137,7 @@ export class StoryRun {
       stageCode: this.stage.code,
       weaponCode: this.weaponCode,
       cleared: status === 'CLEARED',
-      playMs: Math.max(1, this.endedAt - this.startedAt),
+      playMs,
       shots,
       hits,
       kills,
@@ -124,6 +145,13 @@ export class StoryRun {
       maxHp: PLAYER_MAX_HP,
       waveDurationsMs: [...this.waveDurations],
     };
+  }
+
+  private countShot(shotId: string) {
+    // 이미 센 발사면 끝난 뒤에 와도 상관없다. 처음 보는 발사는 판이 진행 중일 때만 센다
+    if (this.shotIds.has(shotId) || this.state.status !== 'PLAYING') return;
+    this.shotIds.add(shotId);
+    this.state = { ...this.state, shots: this.state.shots + 1 };
   }
 }
 

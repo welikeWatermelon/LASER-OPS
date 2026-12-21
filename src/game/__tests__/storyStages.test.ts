@@ -45,3 +45,15 @@ describe('parseStages (서버 StoryStages와 같은 규칙)', () => {
     expect(starsFor(stage, { cleared: false, hpLeft: 100, maxHp: 100, shots: 10, hits: 10 })).toBe(0);
   });
 });
+
+describe('이름 공백 판정 (서버 Kotlin isBlank와 같게)', () => {
+  it.each([
+    ['정보 분리 문자만', '\u001C\u001F', true],
+    ['NBSP만', '\u00A0', true],
+    ['BOM만은 공백이 아님', '\uFEFF', false],
+    ['보통 이름', '첫 출격', false],
+  ])('%s', (_n, name, blank) => {
+    const r = parseStages([{ ...ok, name }], enemies);
+    expect(r === null).toBe(blank);
+  });
+});

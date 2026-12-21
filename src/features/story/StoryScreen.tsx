@@ -1,10 +1,11 @@
 import { randomUUID } from 'expo-crypto';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useGameConfig } from '@/features/config/GameConfigProvider';
+import { useSession } from '@/features/session/SessionProvider';
 import { isExpoGo } from '@/features/runtime';
 import { colors, common } from '@/features/ui/theme';
 import { enemyCount } from '@/game/storyStages';
@@ -29,7 +30,11 @@ export function StoryScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [lastAnswer, setLastAnswer] = useState<StoryResultAnswer | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const requestId = useRef(0);
+  const { state: session } = useSession();
+  const userId = session?.status === 'signed-in' ? session.user.id : null;
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current;
@@ -37,13 +42,15 @@ export function StoryScreen() {
       setLoad({ kind: 'error', message: '서버 주소가 없어요 (.env의 EXPO_PUBLIC_API_BASE_URL)' });
       return;
     }
-    const report = await storyQueue.flush();
-    if (report.remaining > 0 && id === requestId.current) setNotice(`보내지 못한 기록 ${report.remaining}개가 있어요. 연결되면 다시 보낼게요`);
+    if (userId) {
+      const report = await storyQueue.flush(userId);
+      if (id === requestId.current) setNotice(report.remaining > 0 ? `보내지 못한 기록 ${report.remaining}개가 있어요. 연결되면 다시 보낼게요` : null);
+    }
     const r = await storyApi.board();
     if (id !== requestId.current) return;
     if (r.kind === 'ok') setLoad({ kind: 'ok', board: r.value });
     else setLoad({ kind: 'error', message: r.kind === 'rejected' ? `서버가 거절했어요 (${r.code ?? r.status})` : `서버에 연결하지 못했어요 (${r.reason})` });
-  }, []);
+  }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -58,20 +65,39 @@ export function StoryScreen() {
   const configMismatch = board !== null && board.configVersion !== config.version;
 
   const simulate = async () => {
-    if (!stageDef) return;
+    if (!stageDef || !userId || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setNotice(null);
-    const run = simulateClear(stageDef, config, Date.now());
-    const result = run.result(randomUUID());
-    if (!result) return;
-    await storyQueue.add(result);
-    const report = await storyQueue.flush();
-    const answer = report.answered.find((a) => a.resultId === result.resultId) ?? null;
-    setLastAnswer(answer);
-    if (!answer) {
-      const dropped = report.dropped.find((d) => d.result.resultId === result.resultId);
-      setNotice(dropped ? `서버가 받지 않았어요 (${dropped.code ?? '모양 오류'})` : '아직 보내지 못했어요. 연결되면 다시 보낼게요');
+    try {
+      const run = simulateClear(stageDef, config, Date.now());
+      const result = run.result(randomUUID());
+      if (!result) {
+        setNotice('너무 긴 판이라 기록을 낼 수 없어요');
+        return;
+      }
+      await storyQueue.add(userId, result);
+      // 이미 돌던 전송이 이 결과를 넣기 전에 끝났을 수 있어, 못 찾으면 한 번 더 보낸다
+      let report = await storyQueue.flush(userId);
+      const find = () => ({
+        answer: report.answered.find((a) => a.resultId === result.resultId) ?? null,
+        dropped: report.dropped.find((d) => d.result.resultId === result.resultId) ?? null,
+      });
+      if (!find().answer && !find().dropped && report.stoppedBy === null) report = await storyQueue.flush(userId);
+      const { answer, dropped } = find();
+      setLastAnswer(answer);
+      if (answer) {
+        AccessibilityInfo.announceForAccessibility(
+          answer.accepted ? `${answer.stageCode} 별 ${answer.stars}개${answer.unlocked.length ? `, ${answer.unlocked.join(', ')} 열림` : ''}` : '기록이 반영되지 않았어요',
+        );
+      } else {
+        setNotice(dropped ? `서버가 받지 않았어요 (${dropped.code ?? '모양 오류'})` : '아직 보내지 못했어요. 연결되면 다시 보낼게요');
+      }
+      void refresh();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-    void refresh();
   };
 
   return (
@@ -87,7 +113,7 @@ export function StoryScreen() {
         <View style={styles.headerSlot} />
       </View>
 
-      {load.kind === 'loading' && <ActivityIndicator color={colors.accent} />}
+      {load.kind === 'loading' && <ActivityIndicator color={colors.accent} accessibilityLabel="스토리 진행도를 불러오는 중" />}
       {load.kind === 'error' && (
         <View style={styles.panel}>
           <Text style={styles.error}>{load.message}</Text>
@@ -98,14 +124,24 @@ export function StoryScreen() {
       )}
 
       {board && (
-        <View style={styles.progress} accessibilityLabel={`진행률 ${board.cleared} / ${board.total}`}>
+        <View
+          style={styles.progress}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="스토리 진행률"
+          accessibilityValue={{ min: 0, max: board.total, now: board.cleared, text: `${board.total}개 중 ${board.cleared}개 클리어` }}
+        >
           <Text style={styles.progressText}>
             {board.cleared} / {board.total} 클리어
           </Text>
           <View style={styles.track}>
             <View style={[styles.fill, { width: `${board.total ? (board.cleared / board.total) * 100 : 0}%` }]} />
           </View>
-          {configMismatch && <Text style={styles.hint}>게임 설정을 새로 받는 중이에요 (서버 v{board.configVersion}, 폰 v{config.version})</Text>}
+          {configMismatch && (
+            <Text style={styles.hint}>
+              폰의 게임 설정(v{config.version})이 서버(v{board.configVersion})와 달라요. 앱을 다시 열면 새 설정을 받아요
+            </Text>
+          )}
         </View>
       )}
 
@@ -138,8 +174,15 @@ export function StoryScreen() {
           ) : (
             <Text style={styles.hint}>스테이지 전투 화면은 다음 작업에서 붙여요.</Text>
           )}
+          {!stageDef && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 앱을 다시 열어 주세요</Text>}
           {__DEV__ && stageDef && (
-            <Pressable accessibilityRole="button" onPress={() => void simulate()} style={({ pressed }) => [common.buttonSecondary, pressed && common.buttonPressed]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy || !userId }}
+              disabled={busy || !userId}
+              onPress={() => void simulate()}
+              style={({ pressed }) => [common.buttonSecondary, (busy || !userId) && common.buttonDisabled, pressed && common.buttonPressed]}
+            >
               <Text style={common.buttonLabel}>개발용 가짜 클리어 ({enemyCount(stageDef)}마리)</Text>
             </Pressable>
           )}
@@ -147,11 +190,13 @@ export function StoryScreen() {
       )}
 
       {lastAnswer && (
-        <View style={styles.panel} accessibilityLiveRegion="polite">
+        <View style={styles.panel}>
           <Text style={styles.panelTitle}>{lastAnswer.stageCode} 결과</Text>
           {lastAnswer.accepted ? (
             <>
-              <Text style={styles.stars}>{starText(lastAnswer.stars)}</Text>
+              <Text style={styles.stars} accessibilityLabel={`별 ${lastAnswer.stars}개`}>
+                {starText(lastAnswer.stars)}
+              </Text>
               <Text style={styles.meta}>
                 최고 {lastAnswer.bestStars}개{lastAnswer.unlocked.length ? ` · ${lastAnswer.unlocked.join(', ')} 열림!` : ''}
               </Text>
@@ -185,7 +230,9 @@ function StageCard({ stage, current, selected, onPress }: { stage: StoryStageVie
           {stage.bestTimeMs !== null ? ` · 최고 ${(stage.bestTimeMs / 1000).toFixed(1)}초` : ''}
         </Text>
       </View>
-      <Text style={styles.cardStars}>{locked ? '🔒' : starText(stage.stars)}</Text>
+      <Text style={styles.cardStars} accessibilityElementsHidden importantForAccessibility="no">
+        {locked ? '🔒' : starText(stage.stars)}
+      </Text>
     </Pressable>
   );
 }
