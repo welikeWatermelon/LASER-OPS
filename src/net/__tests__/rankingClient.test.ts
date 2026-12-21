@@ -8,8 +8,8 @@ const board = {
   periodStart: '2027-03-07T15:00:00Z',
   periodEnd: '2027-03-14T15:00:00Z',
   entries: [
-    { rank: 1, nickname: '게스트1', weaponCode: 'BASIC', bestWave: 21, isMe: false },
-    { rank: 2, nickname: '게스트2', weaponCode: 'BASIC', bestWave: 14, isMe: true },
+    { rank: 1, nickname: '게스트1', weaponCode: 'BASIC', score: 21, isMe: false },
+    { rank: 2, nickname: '게스트2', weaponCode: 'BASIC', score: 14, isMe: true },
   ],
 };
 
@@ -33,15 +33,15 @@ function fakeSession(tokens: string[]) {
 
 describe('랭킹 응답 읽기', () => {
   it('계약 모양을 그대로 읽는다', () => {
-    expect(parseRankingBoard(board)?.entries[1]).toEqual({ rank: 2, nickname: '게스트2', weaponCode: 'BASIC', bestWave: 14, isMe: true });
-    expect(parseMyRanking({ period: 'ALL', periodStart: null, periodEnd: null, totalPlayers: 0, rank: null, bestWave: null, weaponCode: null }))
-      .toEqual({ period: 'ALL', totalPlayers: 0, rank: null, bestWave: null, weaponCode: null });
+    expect(parseRankingBoard(board)?.entries[1]).toEqual({ rank: 2, nickname: '게스트2', weaponCode: 'BASIC', score: 14, isMe: true });
+    expect(parseMyRanking({ period: 'ALL', periodStart: null, periodEnd: null, totalPlayers: 0, rank: null, score: null, weaponCode: null }))
+      .toEqual({ period: 'ALL', totalPlayers: 0, rank: null, score: null, weaponCode: null });
   });
 
   it('모양이 틀리면 null', () => {
     expect(parseRankingBoard({ ...board, entries: [{ rank: '1' }] })).toBeNull();
     expect(parseRankingBoard({ ...board, period: 'MONTHLY' })).toBeNull();
-    expect(parseMyRanking({ period: 'ALL', totalPlayers: 3, rank: 1.5, bestWave: 2, weaponCode: 'BASIC' })).toBeNull();
+    expect(parseMyRanking({ period: 'ALL', totalPlayers: 3, rank: 1.5, score: 2, weaponCode: 'BASIC' })).toBeNull();
   });
 });
 

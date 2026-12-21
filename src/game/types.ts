@@ -33,4 +33,8 @@ export type EnemyStats = {
   hp: number;
   /** 명중 판정 반지름(m) */
   radiusM: number;
+  /** 랭킹 타임어택 처치 점수 (game-config.md: 없으면 100) */
+  points?: number;
+  /** 랭킹 타임어택에 나오는 비율 (없으면 1, 0이면 안 나옴) */
+  rankingWeight?: number;
 };

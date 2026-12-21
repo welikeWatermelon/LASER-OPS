@@ -20,9 +20,9 @@ import type { GameConfig } from '@/game/gameConfig';
 import { GameCore } from '@/game/gameCore';
 import { LocalHitAuthority } from '@/game/hitAuthority';
 import { headingOf, project } from '@/game/lookSpace';
-import { RankingRun, rankingWaveSize } from '@/game/rankingRun';
 import { StoryRun } from '@/game/storyRun';
 import { PLAYER_MAX_HP, type StageDef } from '@/game/storyStages';
+import { COMBO_WINDOW_MS, comboBonusPercent, pickRankingEnemy, TimeAttackRun } from '@/game/timeAttack';
 import type { Vec3 } from '@/game/types';
 import type { RankingRunAnswer } from '@/net/rankingClient';
 import type { StoryResultAnswer } from '@/net/storyClient';
@@ -30,6 +30,12 @@ import type { StoryResultAnswer } from '@/net/storyClient';
 import { BattleResult, type BattleSummary } from './BattleResult';
 import { type SubmitOutcome, submitThroughQueue } from './submitResult';
 import { useLook } from './useLook';
+
+/**
+ * 전투 시계 (ms). 판 도중 기기 시간이 바뀌어도(NTP 보정 등) 거꾸로 가지 않게 단조 시계를 쓴다.
+ * 시각 자체가 아니라 판 안의 간격만 쓰므로 기준점은 상관없다
+ */
+const gameClock = () => performance.now();
 
 /** 화면 가로 시야각. 가로 모드에서 뒷면 기본 카메라 미리보기를 꽉 채웠을 때 대략 값 (명중 판정과는 무관, 그리기만) */
 const HFOV_DEG = 60;
@@ -55,9 +61,7 @@ export function CameraBattleScreen({ mode: initialMode }: { mode: BattleMode }) 
 
   const stage = mode.kind === 'story' ? config.stages.find((s) => s.code === mode.stageCode) : undefined;
   if (mode.kind === 'story' && !stage) {
-    return (
-      <Notice title="스테이지를 찾지 못했어요" body={`폰의 게임 설정(v${config.version})에 ${mode.stageCode}가 없어요. 스토리 목록에서 다시 골라 주세요.`} />
-    );
+    return <Notice title="스테이지를 찾지 못했어요" body={`폰의 게임 설정(v${config.version})에 ${mode.stageCode}가 없어요. 스토리 목록에서 다시 골라 주세요.`} />;
   }
 
   if (!permission) return <View style={styles.screen} />;
@@ -68,9 +72,20 @@ export function CameraBattleScreen({ mode: initialMode }: { mode: BattleMode }) 
         body="주변 공간을 비춰 전장으로 만들기 위해 카메라를 써요. 찍은 화면은 저장하거나 보내지 않아요."
         actions={[
           permission.canAskAgain
-            ? { label: '카메라 허용', onPress: () => void requestPermission(), primary: true }
-            : { label: '설정에서 허용하기', onPress: () => void Linking.openSettings(), primary: true },
-          { label: '카메라 없이 해보기', onPress: () => setWithoutCamera(true) },
+            ? {
+                label: '카메라 허용',
+                onPress: () => void requestPermission(),
+                primary: true,
+              }
+            : {
+                label: '설정에서 허용하기',
+                onPress: () => void Linking.openSettings(),
+                primary: true,
+              },
+          {
+            label: '카메라 없이 해보기',
+            onPress: () => setWithoutCamera(true),
+          },
         ]}
       />
     );
@@ -103,27 +118,35 @@ type Phase = { kind: 'briefing' } | { kind: 'playing'; game: Game } | { kind: 'e
 type Game = {
   core: GameCore;
   director: BattleDirector;
-  run: StoryRun | RankingRun;
+  run: StoryRun | TimeAttackRun;
   startedAt: number;
 };
 
 function createGame(config: GameConfig, stage: StageDef | undefined, originHeading: number): Game {
   const weapon = config.weapons[0];
-  const now = Date.now();
+  const now = gameClock();
   const core = new GameCore(weapon, randomUUID);
   const authority = new LocalHitAuthority(
     (id) => core.getState().targets.find((t) => t.id === id),
     (code) => config.weapons.find((w) => w.code === code),
   );
   core.connect(authority);
-  const run = stage ? new StoryRun(stage, config.version, weapon.code, now) : new RankingRun(config.version, weapon.code, now);
+  const run = stage ? new StoryRun(stage, config.version, weapon.code, now) : new TimeAttackRun(config.version, weapon.code, config.enemies, now);
   const director = new BattleDirector(core, authority, run, {
     enemyStats: config.enemies,
-    waveSpec: () =>
-      run instanceof StoryRun ? run.waveEnemies() : [{ code: config.enemies[0]?.code ?? 'DUMMY', count: rankingWaveSize(run.current.wave) }],
+    spawn:
+      run instanceof StoryRun
+        ? { kind: 'waves', waveSpec: () => run.waveEnemies() }
+        : // 타임어택: 화면에 늘 3마리, 잡으면 0.6초 뒤 하나씩. 적 종류는 설정의 적 중 무작위 (적 4종이 생기면 섞여 나온다)
+          {
+            kind: 'continuous',
+            alive: 3,
+            respawnMs: 600,
+            pickCode: () => pickRankingEnemy(config.enemies, Math.random()),
+          },
     originHeading,
     newId: randomUUID,
-    now: Date.now,
+    now: gameClock,
   });
   return { core, director, run, startedAt: now };
 }
@@ -153,7 +176,7 @@ function BattleSession({
 
   const finish = useCallback(
     (game: Game) => {
-      const now = Date.now();
+      const now = gameClock();
       const { run } = game;
       const summary: BattleSummary =
         run instanceof StoryRun
@@ -172,10 +195,12 @@ function BattleSession({
             }
           : {
               kind: 'ranking',
-              bestWave: run.current.bestWave,
+              score: run.current.score,
               kills: run.current.kills,
               shots: run.current.shots,
-              playMs: now - game.startedAt,
+              hits: run.current.hits,
+              bestCombo: run.current.bestCombo,
+              abandoned: run.abandoned,
               submit: Promise.resolve<SubmitOutcome<RankingRunAnswer> | null>(null),
             };
       if (userId) {
@@ -190,7 +215,7 @@ function BattleSession({
               (a, r) => a.resultId === r.resultId,
             );
           }
-        } else if (summary.kind === 'ranking' && run instanceof RankingRun) {
+        } else if (summary.kind === 'ranking' && run instanceof TimeAttackRun) {
           const result = run.result(randomUUID());
           if (result) {
             summary.submit = submitThroughQueue(
@@ -213,8 +238,8 @@ function BattleSession({
       <View style={[StyleSheet.absoluteFill, styles.center]} {...dragHandlers}>
         <View style={styles.briefing}>
           <Brackets size={14} />
-          <Text style={styles.code}>{stage ? `STORY // ${stage.code}` : 'RANKING // ENDLESS'}</Text>
-          <Text style={common.heading}>{stage ? stage.name : '끝없는 웨이브'}</Text>
+          <Text style={styles.code}>{stage ? `STORY // ${stage.code}` : 'RANKING // TIME ATTACK'}</Text>
+          <Text style={common.heading}>{stage ? stage.name : '60초 타임어택'}</Text>
           <Text style={styles.warnTitle}>⚠ 주변을 먼저 확인하세요</Text>
           <Text style={common.body}>계단·차도·물가나 사람이 많은 곳에서는 하지 마세요. 화면만 보고 걷지 말고, 제자리에서 몸을 돌려 조준해요.</Text>
           <Text style={common.body}>
@@ -266,7 +291,9 @@ function BattleHud({
   const [, setFrame] = useState(0);
   const firing = useRef(false);
   const hurtUntil = useRef(0);
-  const lastHp = useRef(run.current.hp);
+  /** 피격 감지: 스토리는 HP가 줄면, 타임어택은 새 경직이 생기면 */
+  const hurtKey = () => (run instanceof StoryRun ? -run.current.hp : (run.current.stunnedUntil ?? 0));
+  const lastHurtKey = useRef(hurtKey());
   const lastHitShot = useRef<string | null>(null);
   const hitMarkerUntil = useRef(0);
   const ended = useRef(false);
@@ -278,21 +305,22 @@ function BattleHud({
   useEffect(() => {
     let raf = 0;
     const loop = () => {
-      const now = Date.now();
+      const now = gameClock();
       director.tick(now);
       if (firing.current && director.fire(forward.current)) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const { hp, status } = run.current;
-      if (hp < lastHp.current) {
+      const { status } = run.current;
+      const key = hurtKey();
+      if (key > lastHurtKey.current) {
         hurtUntil.current = now + 350;
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       }
-      lastHp.current = hp;
+      lastHurtKey.current = key;
       const shot = core.getState().lastShot;
       if (shot?.hit && shot.shotId !== lastHitShot.current) {
         lastHitShot.current = shot.shotId;
         hitMarkerUntil.current = now + 160;
       }
-      if (status !== 'PLAYING') {
+      if (status !== 'PLAYING' && status !== 'COUNTDOWN') {
         if (!ended.current) {
           ended.current = true;
           // 마지막 명중·피격이 보이게 잠깐 뒤에 결과로
@@ -309,10 +337,12 @@ function BattleHud({
     return () => cancelAnimationFrame(raf);
   }, [core, director, forward, game, onEnd, run]);
 
-  const now = Date.now();
+  const now = gameClock();
   const f = forward.current;
   const current = run.current;
-  const waveIntro = now < run.waveReadyAt();
+  const timeAttack = run instanceof TimeAttackRun ? run : null;
+  const story = run instanceof StoryRun ? run : null;
+  const waveIntro = story !== null && now < run.waveReadyAt();
   const totalWaves = run instanceof StoryRun ? stage!.waves.length : null;
   // 스토리 웨이브는 0부터 센다 (StoryRun), 랭킹은 1부터
   const waveNo = run instanceof StoryRun ? current.wave + 1 : current.wave;
@@ -327,16 +357,20 @@ function BattleHud({
   const accuracy = 'hits' in current && current.shots > 0 ? Math.round((current.hits / current.shots) * 100) : null;
 
   useEffect(() => {
-    if (!waveIntro && announcedWave.current !== waveNo && current.status === 'PLAYING') {
+    if (story && !waveIntro && announcedWave.current !== waveNo && current.status === 'PLAYING') {
       announcedWave.current = waveNo;
       AccessibilityInfo.announceForAccessibility(`웨이브 ${waveNo} 시작`);
     }
-  }, [waveIntro, waveNo, current.status]);
+  }, [story, waveIntro, waveNo, current.status]);
 
   const quit = () => {
-    Alert.alert('그만둘까요?', run instanceof StoryRun ? '이번 판은 실패로 기록돼요.' : '여기까지 버틴 기록이 저장돼요.', [
+    Alert.alert('그만둘까요?', story ? '이번 판은 실패로 기록돼요.' : '그만두면 이번 판은 랭킹에 기록되지 않아요.', [
       { text: '계속하기', style: 'cancel' },
-      { text: '그만두기', style: 'destructive', onPress: () => run.quit(Date.now()) },
+      {
+        text: '그만두기',
+        style: 'destructive',
+        onPress: () => run.quit(gameClock()),
+      },
     ]);
   };
 
@@ -367,48 +401,101 @@ function BattleHud({
         {now < hitMarkerUntil.current && <Text style={styles.hitMarker}>✕</Text>}
       </View>
 
-      {/* 웨이브 안내 */}
-      {waveIntro && current.status === 'PLAYING' && (
+      {/* 웨이브 안내 (스토리) */}
+      {story && waveIntro && current.status === 'PLAYING' && (
         <View pointerEvents="none" style={[styles.waveBanner, { top: height * 0.22 }]}>
           <Text style={styles.waveTitle}>
             WAVE {waveNo}
             {totalWaves ? ` / ${totalWaves}` : ''}
           </Text>
-          <Text style={styles.waveSub}>
-            {`적 ${run instanceof StoryRun ? run.waveEnemies().reduce((n, e) => n + e.count, 0) : rankingWaveSize(current.wave)}기 접근 중 · ${Math.ceil((run.waveReadyAt() - now) / 1000)}`}
-          </Text>
+          <Text style={styles.waveSub}>{`적 ${story.waveEnemies().reduce((n, e) => n + e.count, 0)}기 접근 중 · ${Math.ceil((run.waveReadyAt() - now) / 1000)}`}</Text>
+        </View>
+      )}
+
+      {/* 카운트다운 (타임어택) */}
+      {timeAttack && timeAttack.current.status === 'COUNTDOWN' && (
+        <View pointerEvents="none" style={[styles.waveBanner, { top: height * 0.2 }]}>
+          <Text style={styles.countdown}>{Math.max(1, Math.ceil((timeAttack.playStartsAt - now) / 1000))}</Text>
+          <Text style={styles.waveSub}>60초 동안 최대한 많이 잡으세요 · 연속 처치 콤보</Text>
+        </View>
+      )}
+
+      {/* 경직 (타임어택) */}
+      {timeAttack?.current.stunnedUntil != null && now < timeAttack.current.stunnedUntil && (
+        <View pointerEvents="none" style={[styles.waveBanner, { top: height * 0.62 }]}>
+          <Text style={styles.stunned}>STUNNED</Text>
         </View>
       )}
 
       {/* 위쪽 HUD */}
       <View style={[styles.topLeft, { top: insets.top + 10, left: insets.left + 16 }]} pointerEvents="none">
-        <Text style={styles.hudCode}>{stage ? `STORY ${stage.code}` : 'RANKING'}</Text>
-        <Text style={styles.hudText}>
-          {`WAVE ${waveNo}${totalWaves ? `/${totalWaves}` : ''} · 남은 적 ${current.remainingInWave} · 처치 ${current.kills}`}
-        </Text>
+        <Text style={styles.hudCode}>{story ? `STORY ${stage!.code}` : 'RANKING // TIME ATTACK'}</Text>
+        {story ? (
+          <Text style={styles.hudText}>{`WAVE ${waveNo}${totalWaves ? `/${totalWaves}` : ''} · 남은 적 ${story.current.remainingInWave} · 처치 ${current.kills}`}</Text>
+        ) : (
+          <>
+            <Text style={styles.score}>{timeAttack!.current.score.toLocaleString()}</Text>
+            <Text style={styles.hudText}>{`처치 ${current.kills}`}</Text>
+          </>
+        )}
         {accuracy !== null && <Text style={styles.hudSub}>{`명중률 ${accuracy}%`}</Text>}
       </View>
       <View style={[styles.topRight, { top: insets.top + 10, right: insets.right + 16 }]}>
         <RecBadge />
-        <Text style={styles.hudText}>{`${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`}</Text>
+        {timeAttack ? (
+          <Text
+            style={[styles.timer, timeAttack.remainingMs(now) <= 10_000 && { color: colors.danger }]}
+            accessibilityLabel={`남은 시간 ${Math.ceil(timeAttack.remainingMs(now) / 1000)}초`}
+          >
+            {(timeAttack.remainingMs(now) / 1000).toFixed(1)}
+          </Text>
+        ) : (
+          <Text style={styles.hudText}>{`${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`}</Text>
+        )}
         <Pressable accessibilityRole="button" accessibilityLabel="그만두기" hitSlop={10} onPress={quit} style={styles.quit}>
           <Text style={styles.quitLabel}>■ 그만두기</Text>
         </Pressable>
       </View>
 
-      {/* HP */}
-      <View
-        style={[styles.hpBox, { bottom: insets.bottom + 18, left: insets.left + 16 }]}
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel="내 HP"
-        accessibilityValue={{ min: 0, max: PLAYER_MAX_HP, now: current.hp }}
-      >
-        <Text style={styles.hudCode}>{`HP ${current.hp}`}</Text>
-        <View style={styles.hpTrack}>
-          <View style={[styles.hpFill, { width: `${(current.hp / PLAYER_MAX_HP) * 100}%` }, current.hp <= 30 && { backgroundColor: colors.danger }]} />
+      {/* HP (스토리) */}
+      {story && (
+        <View
+          style={[styles.hpBox, { bottom: insets.bottom + 18, left: insets.left + 16 }]}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="내 HP"
+          accessibilityValue={{
+            min: 0,
+            max: PLAYER_MAX_HP,
+            now: story.current.hp,
+          }}
+        >
+          <Text style={styles.hudCode}>{`HP ${story.current.hp}`}</Text>
+          <View style={styles.hpTrack}>
+            <View style={[styles.hpFill, { width: `${(story.current.hp / PLAYER_MAX_HP) * 100}%` }, story.current.hp <= 30 && { backgroundColor: colors.danger }]} />
+          </View>
         </View>
-      </View>
+      )}
+
+      {/* 콤보 (타임어택) */}
+      {timeAttack && (
+        <View style={[styles.hpBox, { bottom: insets.bottom + 18, left: insets.left + 16 }]} accessible accessibilityLabel={`콤보 ${timeAttack.current.combo}`}>
+          <Text style={[styles.hudCode, timeAttack.current.combo >= 2 && { color: colors.warn }]}>
+            {timeAttack.current.combo >= 2 ? `COMBO x${timeAttack.current.combo}  +${comboBonusPercent(timeAttack.current.combo)}%` : 'COMBO -'}
+          </Text>
+          <View style={styles.hpTrack}>
+            <View
+              style={[
+                styles.hpFill,
+                {
+                  width: `${(timeAttack.comboRemainingMs(now) / COMBO_WINDOW_MS) * 100}%`,
+                  backgroundColor: colors.warn,
+                },
+              ]}
+            />
+          </View>
+        </View>
+      )}
 
       {/* 탄약·장전 */}
       <View style={[styles.ammoBox, { bottom: insets.bottom + 18, right: insets.right + 150 }]}>
@@ -419,7 +506,7 @@ function BattleHud({
           accessibilityLabel="장전"
           accessibilityState={{ disabled: !canReload }}
           disabled={!canReload}
-          onPress={() => core.reload(Date.now())}
+          onPress={() => core.reload(gameClock())}
           style={({ pressed }) => [styles.reload, pressed && common.buttonPressed, !canReload && common.buttonDisabled]}
         >
           <Text style={styles.reloadLabel}>R 장전</Text>
@@ -477,7 +564,14 @@ function EnemyMarker({
     return (
       <View
         pointerEvents="none"
-        style={[styles.arrow, { left: width / 2 + cos * t - 14, top: height / 2 + sin * t - 14, transform: [{ rotate: `${p.edgeAngle}rad` }] }]}
+        style={[
+          styles.arrow,
+          {
+            left: width / 2 + cos * t - 14,
+            top: height / 2 + sin * t - 14,
+            transform: [{ rotate: `${p.edgeAngle}rad` }],
+          },
+        ]}
       >
         <Text style={[styles.arrowGlyph, attacking && { color: colors.danger }]}>▶</Text>
       </View>
@@ -487,12 +581,33 @@ function EnemyMarker({
   const size = Math.max(28, Math.min(220, enemy.radius * 2 * p.pxPerMeter));
   const ring = charging ? colors.danger : targeted ? colors.danger : colors.text;
   return (
-    <View pointerEvents="none" style={[styles.enemy, { left: p.x - size / 2, top: p.y - size / 2, width: size, height: size }]}>
+    <View
+      pointerEvents="none"
+      style={[
+        styles.enemy,
+        {
+          left: p.x - size / 2,
+          top: p.y - size / 2,
+          width: size,
+          height: size,
+        },
+      ]}
+    >
       <View style={[styles.hpMini, { top: -12, width: size }]}>
         <View style={[styles.hpMiniFill, { width: `${(hp / enemy.maxHp) * 100}%` }]} />
       </View>
       <View style={[styles.drone, { borderRadius: size / 2, borderColor: ring }, charging && styles.droneCharging]}>
-        <View style={[styles.droneCore, { width: size * 0.32, height: size * 0.32, borderRadius: size * 0.16 }, charging && { backgroundColor: colors.danger }]} />
+        <View
+          style={[
+            styles.droneCore,
+            {
+              width: size * 0.32,
+              height: size * 0.32,
+              borderRadius: size * 0.16,
+            },
+            charging && { backgroundColor: colors.danger },
+          ]}
+        />
       </View>
       {/* 날개 4개 */}
       <View style={[styles.rotor, { left: -size * 0.18, top: size * 0.42, width: size * 0.3 }]} />
@@ -506,7 +621,14 @@ function EnemyMarker({
 const NightVisionFilter = memo(function NightVisionFilter({ dark }: { dark: boolean }) {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? colors.background : 'rgba(18, 255, 90, 0.2)' }]} />
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            backgroundColor: dark ? colors.background : 'rgba(18, 255, 90, 0.2)',
+          },
+        ]}
+      />
       {dark && <GridFloor />}
       <LinearGradient colors={['rgba(0,8,2,0.85)', 'transparent']} style={[styles.vignette, { top: 0, height: '28%' }]} />
       <LinearGradient colors={['transparent', 'rgba(0,8,2,0.85)']} style={[styles.vignette, { bottom: 0, height: '30%' }]} />
@@ -564,34 +686,118 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   center: { alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
-  briefing: { maxWidth: 560, padding: 24, gap: 10, backgroundColor: 'rgba(2, 8, 3, 0.82)' },
-  code: { color: colors.accent, fontFamily: fonts.mono, fontSize: 12, letterSpacing: 3 },
-  warnTitle: { color: colors.warn, fontSize: 15, fontWeight: '800', marginTop: 4 },
+  briefing: {
+    maxWidth: 560,
+    padding: 24,
+    gap: 10,
+    backgroundColor: 'rgba(2, 8, 3, 0.82)',
+  },
+  code: {
+    color: colors.accent,
+    fontFamily: fonts.mono,
+    fontSize: 12,
+    letterSpacing: 3,
+  },
+  warnTitle: {
+    color: colors.warn,
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 4,
+  },
   resultBackdrop: { backgroundColor: 'rgba(2, 8, 3, 0.86)' },
   vignette: { position: 'absolute', left: 0, right: 0 },
   vignetteSide: { position: 'absolute', top: 0, bottom: 0, width: '18%' },
-  gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(61, 255, 122, 0.12)' },
+  gridLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(61, 255, 122, 0.12)',
+  },
   hurt: { borderWidth: 18, borderColor: 'rgba(255, 75, 75, 0.45)' },
-  crosshair: { position: 'absolute', width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
-  crossDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
-  hitMarker: { position: 'absolute', color: colors.text, fontSize: 30, fontWeight: '900' },
-  waveBanner: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 4 },
-  waveTitle: { color: colors.accent, fontFamily: fonts.mono, fontSize: 34, fontWeight: '900', letterSpacing: 6 },
+  crosshair: {
+    position: 'absolute',
+    width: 56,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  crossDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.accent,
+  },
+  hitMarker: {
+    position: 'absolute',
+    color: colors.text,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  waveBanner: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    gap: 4,
+  },
+  waveTitle: {
+    color: colors.accent,
+    fontFamily: fonts.mono,
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: 6,
+  },
   waveSub: { color: colors.text, fontFamily: fonts.mono, fontSize: 14 },
   topLeft: { position: 'absolute', gap: 2 },
   topRight: { position: 'absolute', alignItems: 'flex-end', gap: 4 },
-  hudCode: { color: colors.accent, fontFamily: fonts.mono, fontSize: 13, fontWeight: '800', letterSpacing: 2 },
+  hudCode: {
+    color: colors.accent,
+    fontFamily: fonts.mono,
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
   hudText: { color: colors.text, fontFamily: fonts.mono, fontSize: 13 },
   hudSub: { color: colors.muted, fontFamily: fonts.mono, fontSize: 11 },
-  quit: { marginTop: 4, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
+  quit: {
+    marginTop: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: 'rgba(2, 8, 3, 0.6)',
+  },
   quitLabel: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   hpBox: { position: 'absolute', width: 200, gap: 4 },
-  hpTrack: { height: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
+  hpTrack: {
+    height: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: 'rgba(2, 8, 3, 0.6)',
+  },
   hpFill: { height: '100%', backgroundColor: colors.accent },
   ammoBox: { position: 'absolute', alignItems: 'flex-end', gap: 2 },
-  ammo: { color: colors.text, fontFamily: fonts.mono, fontSize: 30, fontWeight: '900' },
-  reload: { marginTop: 4, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
-  reloadLabel: { color: colors.muted, fontSize: 13, fontWeight: '700', fontFamily: fonts.mono },
+  ammo: {
+    color: colors.text,
+    fontFamily: fonts.mono,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  reload: {
+    marginTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: 'rgba(2, 8, 3, 0.6)',
+  },
+  reloadLabel: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: '700',
+    fontFamily: fonts.mono,
+  },
   fire: {
     position: 'absolute',
     width: 104,
@@ -604,11 +810,52 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   firePressed: { backgroundColor: colors.accent },
-  fireLabel: { color: colors.text, fontFamily: fonts.mono, fontSize: 18, fontWeight: '900', letterSpacing: 3 },
-  arrow: { position: 'absolute', width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  countdown: {
+    color: colors.accent,
+    fontFamily: fonts.mono,
+    fontSize: 96,
+    fontWeight: '900',
+  },
+  stunned: {
+    color: colors.danger,
+    fontFamily: fonts.mono,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: 6,
+  },
+  score: {
+    color: colors.text,
+    fontFamily: fonts.mono,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  timer: {
+    color: colors.text,
+    fontFamily: fonts.mono,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  fireLabel: {
+    color: colors.text,
+    fontFamily: fonts.mono,
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 3,
+  },
+  arrow: {
+    position: 'absolute',
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   arrowGlyph: { color: colors.warn, fontSize: 22 },
   enemy: { position: 'absolute', alignItems: 'center' },
-  hpMini: { position: 'absolute', height: 4, backgroundColor: 'rgba(2, 8, 3, 0.7)' },
+  hpMini: {
+    position: 'absolute',
+    height: 4,
+    backgroundColor: 'rgba(2, 8, 3, 0.7)',
+  },
   hpMiniFill: { height: '100%', backgroundColor: colors.danger },
   drone: {
     flex: 1,
@@ -622,8 +869,18 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 0 },
   },
-  droneCharging: { backgroundColor: 'rgba(255, 75, 75, 0.25)', shadowColor: colors.danger },
+  droneCharging: {
+    backgroundColor: 'rgba(255, 75, 75, 0.25)',
+    shadowColor: colors.danger,
+  },
   droneCore: { backgroundColor: colors.text },
   rotor: { position: 'absolute', height: 3, backgroundColor: colors.text },
-  enemyLabel: { position: 'absolute', color: colors.text, fontFamily: fonts.mono, fontSize: 10, width: 160, textAlign: 'center' },
+  enemyLabel: {
+    position: 'absolute',
+    color: colors.text,
+    fontFamily: fonts.mono,
+    fontSize: 10,
+    width: 160,
+    textAlign: 'center',
+  },
 });

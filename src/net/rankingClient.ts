@@ -7,7 +7,7 @@ export type RankingEntry = {
   rank: number;
   nickname: string;
   weaponCode: string;
-  bestWave: number;
+  score: number;
   isMe: boolean;
 };
 
@@ -23,7 +23,7 @@ export type MyRanking = {
   totalPlayers: number;
   /** 이 기간에 인정된 기록이 없으면 null */
   rank: number | null;
-  bestWave: number | null;
+  score: number | null;
   weaponCode: string | null;
 };
 
@@ -34,9 +34,9 @@ const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 
 function parseEntry(raw: unknown): RankingEntry | null {
   if (!isRecord(raw)) return null;
-  const { rank, nickname, weaponCode, bestWave, isMe } = raw;
-  if (!isInt(rank) || !isText(nickname) || !isText(weaponCode) || !isInt(bestWave) || typeof isMe !== 'boolean') return null;
-  return { rank, nickname, weaponCode, bestWave, isMe };
+  const { rank, nickname, weaponCode, score, isMe } = raw;
+  if (!isInt(rank) || !isText(nickname) || !isText(weaponCode) || !isInt(score) || typeof isMe !== 'boolean') return null;
+  return { rank, nickname, weaponCode, score, isMe };
 }
 
 export function parseRankingBoard(raw: unknown): RankingBoard | null {
@@ -49,32 +49,34 @@ export function parseRankingBoard(raw: unknown): RankingBoard | null {
 
 export function parseMyRanking(raw: unknown): MyRanking | null {
   if (!isRecord(raw) || !isPeriod(raw.period) || !isInt(raw.totalPlayers)) return null;
-  const { rank, bestWave, weaponCode } = raw;
-  if (!isIntOrNull(rank) || !isIntOrNull(bestWave) || !isTextOrNull(weaponCode)) return null;
-  return { period: raw.period, totalPlayers: raw.totalPlayers, rank, bestWave, weaponCode };
+  const { rank, score, weaponCode } = raw;
+  if (!isIntOrNull(rank) || !isIntOrNull(score) || !isTextOrNull(weaponCode)) return null;
+  return { period: raw.period, totalPlayers: raw.totalPlayers, rank, score, weaponCode };
 }
 
-/** POST /ranking/runs 본문 (ranking.md) */
+/** 처치 한 번: 카운트다운이 끝난 뒤 몇 ms에 어떤 적을 쓰러뜨렸나 (0 ~ 60,000) */
+export type RankingKill = { atMs: number; enemyCode: string };
+
+/** POST /ranking/runs 본문 (ranking.md, 60초 타임어택) */
 export type RankingRunInput = {
   runId: string;
   configVersion: number;
   weaponCode: string;
-  bestWave: number;
   score: number;
-  playMs: number;
   shots: number;
-  kills: number;
-  waveDurationsMs: number[];
+  hits: number;
+  /** 시각 순서 */
+  kills: RankingKill[];
 };
 
 /** 서버는 인정 여부(VALID/SUSPECT)를 알려주지 않는다 (ranking.md) */
-export type RankingRunAnswer = { runId: string; bestWave: number; score: number };
+export type RankingRunAnswer = { runId: string; score: number; kills: number };
 
 export function parseRankingRunAnswer(raw: unknown): RankingRunAnswer | null {
   if (!isRecord(raw)) return null;
-  const { runId, bestWave, score } = raw;
-  if (!isText(runId) || !isInt(bestWave) || !isInt(score)) return null;
-  return { runId, bestWave, score };
+  const { runId, score, kills } = raw;
+  if (!isText(runId) || !isInt(score) || !isInt(kills)) return null;
+  return { runId, score, kills };
 }
 
 export type RankingApi = {

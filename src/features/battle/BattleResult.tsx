@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Brackets, LogLine } from '@/features/ui/Hud';
 import { colors, common, fonts } from '@/features/ui/theme';
-import { rankingScore } from '@/game/rankingRun';
 import type { StageDef } from '@/game/storyStages';
 import type { RankingRunAnswer } from '@/net/rankingClient';
 import type { StoryResultAnswer } from '@/net/storyClient';
@@ -29,10 +28,13 @@ export type BattleSummary =
     }
   | {
       kind: 'ranking';
-      bestWave: number;
+      score: number;
       kills: number;
       shots: number;
-      playMs: number;
+      hits: number;
+      bestCombo: number;
+      /** 중간에 그만둔 판 (기록을 내지 않는다) */
+      abandoned: boolean;
       submit: Promise<SubmitOutcome<RankingRunAnswer> | null>;
     };
 
@@ -63,7 +65,7 @@ export function BattleResult({
     };
   }, [summary.submit]);
 
-  const time = formatMs(summary.playMs);
+  const time = summary.kind === 'story' ? formatMs(summary.playMs) : '';
   const outcome = sent.kind === 'done' ? sent.outcome : null;
 
   let title: string;
@@ -82,15 +84,17 @@ export function BattleResult({
     rejected = !!answer && !answer.accepted;
     unlocked = answer?.accepted ? answer.unlocked : [];
   } else {
-    title = 'RUN OVER';
-    titleColor = colors.accent;
+    title = summary.abandoned ? 'ABORTED' : 'TIME UP';
+    titleColor = summary.abandoned ? colors.subtext : colors.accent;
   }
 
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(
       summary.kind === 'story'
         ? `${summary.cleared ? '클리어' : '실패'}. ${stars !== null ? `별 ${stars}개` : ''}`
-        : `${summary.bestWave}웨이브까지 버텼어요`,
+        : summary.abandoned
+          ? '그만뒀어요. 이번 판은 기록되지 않아요'
+          : `${summary.score}점, ${summary.kills}마리 처치`,
     );
     // 처음 한 번만 알린다
   }, []);
@@ -99,7 +103,7 @@ export function BattleResult({
     <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24, paddingLeft: insets.left + 32, paddingRight: insets.right + 32 }]}>
       <View style={styles.columns}>
         <View style={styles.left}>
-          <Text style={styles.code}>{summary.kind === 'story' ? `STORY // ${summary.stage.code} ${summary.stage.name}` : 'RANKING // ENDLESS'}</Text>
+          <Text style={styles.code}>{summary.kind === 'story' ? `STORY // ${summary.stage.code} ${summary.stage.name}` : 'RANKING // 60s TIME ATTACK'}</Text>
           <Text style={[styles.title, { color: titleColor }]} accessibilityRole="header">
             {title}
           </Text>
@@ -122,14 +126,18 @@ export function BattleResult({
               </>
             ) : (
               <>
-                <Stat label="버틴 웨이브" value={`${summary.bestWave}`} />
-                <Stat label="점수" value={`${outcome?.kind === 'answered' ? (outcome.answer as RankingRunAnswer).score : rankingScore(summary.kills, summary.bestWave)}`} />
+                <Stat label="점수" value={summary.score.toLocaleString()} />
                 <Stat label="처치" value={`${summary.kills}`} />
-                <Stat label="시간" value={time} />
+                <Stat label="최고 콤보" value={summary.bestCombo >= 2 ? `x${summary.bestCombo}` : '-'} />
+                <Stat label="명중률" value={summary.shots > 0 ? `${Math.round((summary.hits / summary.shots) * 100)}%` : '-'} />
               </>
             )}
           </View>
-          <SendLine signedIn={signedIn} sent={sent} />
+          {summary.kind === 'ranking' && summary.abandoned ? (
+            <LogLine tone="warn">SYNC   그만둔 판은 랭킹에 기록하지 않아요</LogLine>
+          ) : (
+            <SendLine signedIn={signedIn} sent={sent} />
+          )}
         </View>
 
         <View style={styles.actions}>

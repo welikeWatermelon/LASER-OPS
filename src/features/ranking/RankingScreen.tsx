@@ -66,13 +66,13 @@ export function RankingScreen() {
     return remaining;
   }, [userId]);
 
-  /** 개발 모드 전용: 가짜 한 판(웨이브 5개)을 큐로 보내고 랭킹을 다시 읽는다 */
+  /** 개발 모드 전용: 가짜 타임어택 한 판을 큐로 보내고 랭킹을 다시 읽는다 */
   const simulate = async () => {
     if (!userId || simulatingRef.current) return;
     simulatingRef.current = true;
     setSimulating(true);
     try {
-      const run = simulateRanking(config, 5, Date.now()).result(randomUUID());
+      const run = simulateRanking(config, Date.now()).result(randomUUID());
       if (!run) return;
       await rankingQueue.add(userId, run);
       const remaining = await load(period);
@@ -138,7 +138,7 @@ export function RankingScreen() {
         onPress={() => router.push({ pathname: '/battle', params: { mode: 'ranking' } })}
         style={({ pressed }) => [common.button, styles.start, pressed && common.buttonPressed]}
       >
-        <Text style={common.buttonLabel}>출격 ▶ 끝없는 웨이브</Text>
+        <Text style={common.buttonLabel}>출격 ▶ 60초 타임어택</Text>
       </Pressable>
 
       {pendingNotice && <Text style={styles.reason}>{pendingNotice}</Text>}
@@ -175,7 +175,7 @@ export function RankingScreen() {
             <Text style={styles.mineValue}>
               {view.data.mine.rank === null
                 ? '아직 기록이 없어요'
-                : `${view.data.mine.rank}위 / ${view.data.mine.totalPlayers}명 · 웨이브 ${view.data.mine.bestWave} · ${weaponName(view.data.mine.weaponCode)}`}
+                : `${view.data.mine.rank}위 / ${view.data.mine.totalPlayers}명 · ${(view.data.mine.score ?? 0).toLocaleString()}점 · ${weaponName(view.data.mine.weaponCode)}`}
             </Text>
           </View>
 
@@ -194,7 +194,7 @@ export function RankingScreen() {
                   </Text>
                   <Text style={styles.weapon}>{weaponName(item.weaponCode)}</Text>
                 </View>
-                <Text style={styles.wave}>웨이브 {item.bestWave}</Text>
+                <Text style={styles.wave}>{item.score.toLocaleString()}점</Text>
               </View>
             )}
           />

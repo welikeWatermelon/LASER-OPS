@@ -2,8 +2,8 @@ import { BattleDirector, ENEMY_BEHAVIOR } from '../battleDirector';
 import { GameCore } from '../gameCore';
 import { LocalHitAuthority } from '../hitAuthority';
 import { headingOf } from '../lookSpace';
-import { RankingRun } from '../rankingRun';
 import { StoryRun, WAVE_INTRO_MS } from '../storyRun';
+import { COUNTDOWN_MS, TimeAttackRun } from '../timeAttack';
 import type { StageDef } from '../storyStages';
 import type { EnemyStats, Vec3, WeaponStats } from '../types';
 
@@ -27,10 +27,13 @@ function setup(kind: 'story' | 'ranking' = 'story') {
     () => GUN,
   );
   core.connect(authority);
-  const run = kind === 'story' ? new StoryRun(STAGE, 2, 'G', 0) : new RankingRun(2, 'G', 0);
+  const run = kind === 'story' ? new StoryRun(STAGE, 2, 'G', 0) : new TimeAttackRun(2, 'G', [DUMMY], 0);
   const director = new BattleDirector(core, authority, run, {
     enemyStats: [DUMMY],
-    waveSpec: () => (run instanceof StoryRun ? run.waveEnemies() : [{ code: 'DUMMY', count: 3 }]),
+    spawn:
+      run instanceof StoryRun
+        ? { kind: 'waves', waveSpec: () => run.waveEnemies() }
+        : { kind: 'continuous', alive: 3, respawnMs: 500, pickCode: () => 'DUMMY' },
     originHeading: 0,
     random: () => 0.5,
     newId: () => `enemy-${++ids}`,
@@ -83,7 +86,7 @@ test('적은 다가와 2m에서 멈추고 주기적으로 공격한다', () => {
   at(WAVE_INTRO_MS);
   for (let t = WAVE_INTRO_MS; t <= WAVE_INTRO_MS + 20_000; t += 100) at(t);
   director.visibleEnemies.forEach((e) => expect(e.distance).toBe(ENEMY_BEHAVIOR.stopDistanceM));
-  expect(run.current.hp).toBeLessThan(100);
+  expect((run as StoryRun).current.hp).toBeLessThan(100);
 });
 
 test('HP가 0이 되면 스토리 실패, 그 뒤로는 쏠 수 없다', () => {
@@ -94,18 +97,65 @@ test('HP가 0이 되면 스토리 실패, 그 뒤로는 쏠 수 없다', () => {
   expect(director.fire([0, 1, 0])).toBe(false);
 });
 
-test('랭킹: 웨이브를 깨면 다음 웨이브 적이 소개 뒤에 나온다', () => {
+test('랭킹 타임어택: 카운트다운 뒤 3마리, 잡으면 respawnMs(테스트 0.5초) 뒤 하나씩 다시 나오고 처치는 적 코드와 함께 기록된다', () => {
   const { director, at, lookAt, run, setClock } = setup('ranking');
-  at(WAVE_INTRO_MS);
-  let t = WAVE_INTRO_MS;
-  while (director.visibleEnemies.length > 0) {
-    t += 100;
-    setClock(t);
-    director.fire(lookAt(director.positionOf(director.visibleEnemies[0])));
-  }
-  expect(run.current).toMatchObject({ wave: 2, bestWave: 1 });
-  at(t + 1);
+  at(COUNTDOWN_MS - 1);
   expect(director.visibleEnemies).toHaveLength(0);
-  at(t + WAVE_INTRO_MS);
+  at(COUNTDOWN_MS);
   expect(director.visibleEnemies).toHaveLength(3);
+  setClock(COUNTDOWN_MS + 100);
+  expect(director.fire(lookAt(director.positionOf(director.visibleEnemies[0])))).toBe(true);
+  expect(director.visibleEnemies).toHaveLength(2);
+  at(COUNTDOWN_MS + 400);
+  expect(director.visibleEnemies).toHaveLength(2);
+  at(COUNTDOWN_MS + 600);
+  expect(director.visibleEnemies).toHaveLength(3);
+  expect(run.current).toMatchObject({ kills: 1, score: 100 });
+});
+
+test('랭킹 타임어택: 맞으면 경직이라 못 쏘고, HP로 끝나지 않는다', () => {
+  const { director, at, run } = setup('ranking');
+  const ta = run as TimeAttackRun;
+  let blocked = false;
+  for (let t = COUNTDOWN_MS; t <= COUNTDOWN_MS + 30_000 && !blocked; t += 100) {
+    at(t);
+    if (ta.current.stunnedUntil !== null) blocked = !director.fire([0, 1, 0]);
+  }
+  expect(blocked).toBe(true);
+  expect(run.current.status).toBe('PLAYING');
+  at(COUNTDOWN_MS + 60_000);
+  expect(run.current.status).toBe('ENDED');
+  expect((run as TimeAttackRun).result('r')).not.toBeNull();
+});
+
+test('처치 시각은 판정 중에 시계가 흘러도 발사 시각이다 (처치 간격이 발사 간격보다 짧아지지 않게)', () => {
+  // 시계를 읽을 때마다 3ms씩 흐르는 기기 (판정·네이티브 호출 사이에 ms가 넘어가는 상황)
+  let clock = 0;
+  const read = () => (clock += 3);
+  const core = new GameCore(GUN, () => `00000000-0000-4000-8000-${String(++clock).padStart(12, '0')}`);
+  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  core.connect(authority);
+  const run = new TimeAttackRun(2, 'G', [DUMMY], 0);
+  let ids = 0;
+  const director = new BattleDirector(core, authority, run, {
+    enemyStats: [DUMMY],
+    spawn: { kind: 'continuous', alive: 3, respawnMs: 500, pickCode: () => 'DUMMY' },
+    originHeading: 0,
+    random: () => 0.5,
+    newId: () => `e${++ids}`,
+    now: read,
+  });
+  clock = COUNTDOWN_MS;
+  director.tick(COUNTDOWN_MS);
+  const fired: number[] = [];
+  for (let n = 0; n < 2; n++) {
+    const target = director.visibleEnemies[0];
+    const p = director.positionOf(target);
+    const len = Math.hypot(...p);
+    clock = COUNTDOWN_MS + 1_000 + n * 100 - 3; // 다음 read()가 이 값 + 3
+    fired.push(clock + 3);
+    expect(director.fire([p[0] / len, p[1] / len, p[2] / len])).toBe(true);
+  }
+  run.tick(COUNTDOWN_MS + 60_000);
+  expect(run.result('r')!.kills.map((k) => k.atMs + COUNTDOWN_MS)).toEqual(fired);
 });

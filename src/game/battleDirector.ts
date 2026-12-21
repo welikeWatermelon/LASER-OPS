@@ -11,9 +11,20 @@ export type BattleRun = {
   current: { status: string; wave: number };
   waveReadyAt(): number;
   fired(shotId: string): void;
-  hit(shotId: string, killed: boolean, now: number): void;
+  hit(shotId: string, killed: boolean, now: number, enemyCode?: string): void;
   damaged(amount: number, now: number): void;
+  /** 시간 흐름 (타임어택: 카운트다운·제한 시간) */
+  tick?(now: number): void;
+  /** 쏠 수 있나 (타임어택: 경직 중이면 못 쏨). 없으면 진행 중일 때 항상 */
+  canFire?(now: number): boolean;
 };
+
+/** 적을 내보내는 방식 */
+export type SpawnPlan =
+  /** 스토리: 웨이브마다 정해진 적을 한꺼번에 */
+  | { kind: 'waves'; waveSpec: () => readonly StageEnemy[] }
+  /** 랭킹 타임어택: 화면에 늘 [alive]마리가 있게, 잡으면 [respawnMs] 뒤 하나씩 */
+  | { kind: 'continuous'; alive: number; respawnMs: number; pickCode: () => string };
 
 /**
  * 적 행동 값. **기획 확정 전 임시 값**이다 (스펙 SGL-01: 적은 항상 플레이어 주변 2~5m).
@@ -52,6 +63,9 @@ export class BattleDirector {
   private enemies: BattleEnemy[] = [];
   private spawnedWave: number | null = null;
   private lastTickAt: number | null = null;
+  private nextSpawnAt = 0;
+  /** 지금 처리 중인 발사의 시각. 명중·처치 시각은 이 값을 쓴다 (판정 중에 시계를 다시 읽으면 처치 간격이 발사 간격보다 짧아질 수 있다) */
+  private firingAt: number | null = null;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -60,8 +74,7 @@ export class BattleDirector {
     private readonly run: BattleRun,
     private readonly options: {
       enemyStats: readonly EnemyStats[];
-      /** 지금 웨이브에 나올 적 */
-      waveSpec: () => readonly StageEnemy[];
+      spawn: SpawnPlan;
       /** 시작할 때 바라본 수평 각도 (라디안) */
       originHeading: number;
       random?: () => number;
@@ -71,7 +84,12 @@ export class BattleDirector {
   ) {
     authority.onHit((hit) => {
       const killed = hit.remainingHp <= 0;
-      this.run.hit(hit.shotId, killed, this.options.now());
+      const enemy = this.enemies.find((e) => e.id === hit.targetId);
+      const at = this.firingAt ?? this.options.now();
+      this.run.hit(hit.shotId, killed, at, enemy?.code);
+      if (killed && this.options.spawn.kind === 'continuous') {
+        this.nextSpawnAt = Math.max(this.nextSpawnAt, at + this.options.spawn.respawnMs);
+      }
       if (killed) this.enemies = this.enemies.filter((e) => e.id !== hit.targetId);
       this.emit();
     });
@@ -115,7 +133,14 @@ export class BattleDirector {
   fire(forward: Vec3): boolean {
     const now = this.options.now();
     if (this.run.current.status !== 'PLAYING') return false;
-    const fired = this.core.fire(this.aim(forward), now);
+    if (this.run.canFire && !this.run.canFire(now)) return false;
+    this.firingAt = now;
+    let fired: boolean;
+    try {
+      fired = this.core.fire(this.aim(forward), now);
+    } finally {
+      this.firingAt = null;
+    }
     const shotId = this.core.getState().lastShot?.shotId;
     if (fired && shotId) this.run.fired(shotId);
     this.emit();
@@ -124,15 +149,25 @@ export class BattleDirector {
 
   /** 시간이 흐른다: 웨이브 내보내기, 다가오기, 공격 */
   tick(now: number): void {
+    this.run.tick?.(now);
     if (this.run.current.status !== 'PLAYING') return;
     const dt = this.lastTickAt === null ? 0 : Math.max(0, Math.min(500, now - this.lastTickAt));
     this.lastTickAt = now;
     this.core.settleReload(now);
 
-    const wave = this.run.current.wave;
-    if (this.spawnedWave !== wave && now >= this.run.waveReadyAt()) {
-      this.spawnedWave = wave;
-      this.spawn();
+    const plan = this.options.spawn;
+    if (plan.kind === 'waves') {
+      const wave = this.run.current.wave;
+      if (this.spawnedWave !== wave && now >= this.run.waveReadyAt()) {
+        this.spawnedWave = wave;
+        this.spawnAll(plan.waveSpec().flatMap((s) => Array.from({ length: s.count }, () => s.code)));
+      }
+    } else if (now >= this.run.waveReadyAt() && now >= this.nextSpawnAt && this.enemies.length < plan.alive) {
+      // 처음에는 한꺼번에, 그다음은 하나씩
+      const missing = this.spawnedWave === null ? plan.alive : 1;
+      this.spawnedWave = 1;
+      this.spawnAll(Array.from({ length: missing }, () => plan.pickCode()));
+      this.nextSpawnAt = now + plan.respawnMs;
     }
 
     const { stopDistanceM, approachMps, attackEveryMs, attackDamage } = ENEMY_BEHAVIOR;
@@ -149,18 +184,21 @@ export class BattleDirector {
     this.emit();
   }
 
-  private spawn() {
+  private spawnAll(codes: string[]) {
     const random = this.options.random ?? Math.random;
     const { spawnDistanceM, spreadDeg, pitchDeg } = ENEMY_BEHAVIOR;
-    const specs = this.options.waveSpec().flatMap((s) => Array.from({ length: s.count }, () => s.code));
-    const n = specs.length;
-    specs.forEach((code, i) => {
+    const continuous = this.options.spawn.kind === 'continuous';
+    const n = codes.length;
+    codes.forEach((code, i) => {
       const stats = this.options.enemyStats.find((e) => e.code === code);
       // 설정 검증을 거친 스테이지라 생기면 안 된다. 다른 적으로 바꾸면 HP가 달라 서버 검증과 어긋나서 바로 알린다
       if (!stats) throw new Error(`게임 설정에 없는 적 코드: ${code}`);
       // 좌우로 고르게 펼치고 조금씩 흔든다
-      const slot = n === 1 ? 0.5 : i / (n - 1);
-      const headingDeg = -spreadDeg + slot * 2 * spreadDeg + (random() - 0.5) * (spreadDeg / Math.max(1, n));
+      // 타임어택에서 하나씩 나올 때는 좌우 범위 안 아무 데나 (흔들림 없이)
+      const single = continuous && n === 1;
+      const slot = single ? random() : n === 1 ? 0.5 : i / (n - 1);
+      const jitter = single ? 0 : (random() - 0.5) * (spreadDeg / Math.max(1, n));
+      const headingDeg = -spreadDeg + slot * 2 * spreadDeg + jitter;
       const enemy: BattleEnemy = {
         id: this.options.newId(),
         code: stats.code,
