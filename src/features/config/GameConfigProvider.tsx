@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { DEFAULT_GAME_CONFIG } from '@/config/defaultGameConfig';
 import { API_BASE_URL } from '@/net/apiBaseUrl';
 import { fetchGameConfig } from '@/net/configClient';
-import { type ResolvedGameConfig, resolveGameConfig } from '@/store/gameConfigStore';
+import { pickReloaded, type ResolvedGameConfig, resolveGameConfig } from '@/store/gameConfigStore';
 
 /** 고른 설정 + 서버에서 다시 받기 */
 export type GameConfigContextValue = ResolvedGameConfig & {
@@ -38,13 +38,15 @@ export function GameConfigProvider({ children }: { children: ReactNode }) {
   const mounted = useRef(true);
 
   useEffect(() => {
+    let cancelled = false;
     mounted.current = true;
     void resolveNow().then((result) => {
       // 서버 주소를 안 정한 건 의도한 상태라 경고하지 않는다
       if (result.fetchError && API_BASE_URL) console.warn('[config] 서버 설정을 못 받았습니다:', result.fetchError);
-      if (mounted.current) setResolved(result);
+      if (!cancelled) setResolved(result);
     });
     return () => {
+      cancelled = true;
       mounted.current = false;
     };
   }, []);
@@ -53,9 +55,9 @@ export function GameConfigProvider({ children }: { children: ReactNode }) {
     if (!reloading.current) {
       reloading.current = resolveNow()
         .then((result) => {
-          // 서버에서 못 받았으면 지금 고른 설정을 그대로 둔다 (저장본으로 바뀌어 버전이 내려가지 않게)
+          if (result.fetchError && API_BASE_URL) console.warn('[config] 서버 설정을 다시 받지 못했습니다:', result.fetchError);
           if (!mounted.current) return;
-          setResolved((current) => (result.source === 'server' || !current ? result : { ...current, fetchError: result.fetchError }));
+          setResolved((current) => pickReloaded(current, result));
         })
         .finally(() => {
           reloading.current = null;

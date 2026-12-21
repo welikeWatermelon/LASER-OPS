@@ -68,6 +68,8 @@ export function StoryScreen() {
   // 앱 설정과 서버 설정 버전이 다르면 웨이브 구성이 다를 수 있다
   const configMismatch = board !== null && board.configVersion !== config.version;
   const serverConfigVersion = board?.configVersion ?? null;
+  // effect가 돌기 전 첫 프레임에도 "받는 중"으로 보이게 렌더 중에 계산한다
+  const reloadPending = serverConfigVersion !== null && serverConfigVersion > config.version && triedConfigVersion.current !== serverConfigVersion;
   useEffect(() => {
     if (serverConfigVersion === null || serverConfigVersion <= config.version) return;
     if (triedConfigVersion.current === serverConfigVersion) return;
@@ -151,7 +153,7 @@ export function StoryScreen() {
           </View>
           {configMismatch && (
             <Text style={styles.hint}>
-              {configReloading
+              {configReloading || reloadPending
                 ? `서버의 새 게임 설정(v${board.configVersion})을 받는 중이에요`
                 : `폰의 게임 설정(v${config.version})이 서버(v${board.configVersion})와 달라요. 연결을 확인하고 다시 열어 주세요`}
             </Text>
@@ -188,7 +190,7 @@ export function StoryScreen() {
           ) : (
             <Text style={styles.hint}>스테이지 전투 화면은 다음 작업에서 붙여요.</Text>
           )}
-          {!stageDef && !configReloading && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 연결을 확인하고 다시 열어 주세요</Text>}
+          {!stageDef && !configReloading && !reloadPending && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 연결을 확인하고 다시 열어 주세요</Text>}
           {__DEV__ && isLocalServer(API_BASE_URL) && stageDef && (
             <Pressable
               accessibilityRole="button"
