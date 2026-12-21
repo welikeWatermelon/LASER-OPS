@@ -120,14 +120,14 @@ export function DuelLobbyScreen({ code }: { code: string }) {
         <Pressable accessibilityRole="button" onPress={leave} hitSlop={12}>
           <Text style={styles.link}>나가기</Text>
         </Pressable>
-        <Text style={[styles.status, status === 'connected' ? styles.statusOk : styles.statusWarn]}>{STATUS_LABEL[status]}</Text>
+        <Text style={[styles.status, status === 'connected' ? styles.statusOk : status === 'stopped' ? styles.statusDanger : styles.statusWarn]}>{STATUS_LABEL[status]}</Text>
       </View>
 
       <View style={styles.codeBox}>
         <Text style={styles.codeLabel}>방 코드</Text>
         <Text style={styles.code} accessibilityLabel={`방 코드 ${code.split('').join(' ')}`}>{code}</Text>
         <Pressable accessibilityRole="button" onPress={share} style={({ pressed }) => [common.buttonSecondary, pressed && common.buttonPressed]}>
-          <Text style={common.buttonLabel}>코드 보내기</Text>
+          <Text style={common.buttonSecondaryLabel}>코드 보내기</Text>
         </Pressable>
       </View>
 
@@ -209,7 +209,7 @@ export function DuelLobbyScreen({ code }: { code: string }) {
             onPress={toggleReady}
             style={({ pressed }) => [me.ready ? common.buttonSecondary : common.button, styles.wide, pressed && common.buttonPressed]}
           >
-            <Text style={common.buttonLabel}>{me.ready ? '준비 풀기' : '준비'}</Text>
+            <Text style={[common.buttonLabel, me.ready && common.buttonSecondaryLabel]}>{me.ready ? '준비 풀기' : '준비'}</Text>
           </Pressable>
           <Text style={styles.hint}>둘 다 준비하면 바로 시작해요. 방장이 규칙을 바꾸면 준비가 풀려요.</Text>
         </View>
@@ -254,6 +254,9 @@ function WagerField({ value, editable, onSubmit }: { value: string; editable: bo
         내기 {editable ? `(${length}/${MAX_WAGER_LENGTH})` : ''}
       </Text>
       <TextInput
+          selectionColor={colors.accent}
+          cursorColor={colors.accent}
+          keyboardAppearance="dark"
         value={draft}
         editable={editable}
         onChangeText={setDraft}
@@ -314,7 +317,8 @@ const styles = StyleSheet.create({
   link: { color: colors.subtext, fontSize: 15 },
   status: { fontSize: 12, fontWeight: '600' },
   statusOk: { color: colors.success },
-  statusWarn: { color: colors.accent },
+  statusWarn: { color: colors.warn },
+  statusDanger: { color: colors.danger },
   codeBox: { alignItems: 'center', gap: 8, padding: 16, borderRadius: 8, backgroundColor: colors.panel },
   codeLabel: { color: colors.subtext, fontSize: 13 },
   code: { color: colors.text, fontSize: 48, fontWeight: '800', letterSpacing: 12 },
@@ -322,7 +326,7 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   noticeButton: { marginTop: 8 },
   versus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  vs: { color: colors.accent, fontSize: 20, fontWeight: '900' },
+  vs: { color: colors.danger, fontSize: 20, fontWeight: '900' },
   card: { flex: 1, minHeight: 110, padding: 12, borderRadius: 8, backgroundColor: colors.panel, gap: 4, borderWidth: 1, borderColor: colors.panel },
   cardReady: { borderColor: colors.success },
   cardTitle: { color: colors.subtext, fontSize: 12 },
@@ -333,14 +337,14 @@ const styles = StyleSheet.create({
   panelTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   field: { gap: 6 },
   fieldLabel: { color: colors.subtext, fontSize: 13 },
-  input: { color: colors.text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.background },
+  input: { ...common.input, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.background },
-  chipSelected: { backgroundColor: colors.accent },
+  chip: { ...common.outlined, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.background },
+  chipSelected: common.selected,
   chipDisabled: { opacity: 0.4 },
   chipLabel: { color: colors.text, fontSize: 13, fontWeight: '600' },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   wide: { alignSelf: 'stretch', alignItems: 'center' },
   hint: { color: colors.subtext, fontSize: 12 },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

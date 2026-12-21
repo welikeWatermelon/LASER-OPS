@@ -144,11 +144,14 @@ export function SettingsScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.input}
+              selectionColor={colors.accent}
+              cursorColor={colors.accent}
+              keyboardAppearance="dark"
               accessibilityLabel="닉네임"
-              accessibilityHint="한글·영문·숫자·_로 2~12자"
+              accessibilityHint="한글·영문·숫자·_로 2~12자. 게스트·운영자·admin으로 시작하는 이름은 안 돼요"
               onSubmitEditing={() => void saveNickname()}
             />
-            <Text style={styles.hint}>한글·영문·숫자·_로 2~12자. 1시간에 10번까지 바꿀 수 있어요.</Text>
+            <Text style={styles.hint}>한글·영문·숫자·_로 2~12자. 게스트·운영자·admin으로 시작하는 이름은 쓸 수 없어요. 1시간에 10번까지 바꿀 수 있어요.</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled: busy }}
@@ -171,9 +174,9 @@ export function SettingsScreen() {
               accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={confirmDelete}
-              style={({ pressed }) => [common.buttonSecondary, styles.danger, busy && common.buttonDisabled, pressed && common.buttonPressed]}
+              style={({ pressed }) => [common.buttonDanger, busy && common.buttonDisabled, pressed && common.buttonPressed]}
             >
-              <Text style={common.buttonLabel}>탈퇴하기</Text>
+              <Text style={common.buttonDangerLabel}>탈퇴하기</Text>
             </Pressable>
           </View>
         </>
@@ -192,8 +195,7 @@ const styles = StyleSheet.create({
   panelTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   meta: { color: colors.muted, fontSize: 14 },
   hint: { color: colors.subtext, fontSize: 13 },
-  input: { color: colors.text, fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.background },
-  danger: { borderWidth: 1, borderColor: colors.accent },
-  error: { color: colors.accent, fontSize: 14 },
+  input: { ...common.input, fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8 },
+  error: { color: colors.danger, fontSize: 14 },
   ok: { color: colors.success, fontSize: 14 },
 });

@@ -64,6 +64,9 @@ export function DuelEntryScreen() {
       <View style={styles.joinBox}>
         <Text style={styles.label}>코드로 들어가기</Text>
         <TextInput
+          selectionColor={colors.accent}
+          cursorColor={colors.accent}
+          keyboardAppearance="dark"
           value={code}
           onChangeText={(text) => setCode(text.replace(/[^0-9]/g, '').slice(0, 4))}
           keyboardType="number-pad"
@@ -79,7 +82,7 @@ export function DuelEntryScreen() {
           onPress={() => void run(() => roomApi!.join(code))}
           style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed, (busy || !validCode) && common.buttonDisabled]}
         >
-          <Text style={common.buttonLabel}>들어가기</Text>
+          <Text style={common.buttonSecondaryLabel}>들어가기</Text>
         </Pressable>
       </View>
 
@@ -95,6 +98,6 @@ const styles = StyleSheet.create({
   wide: { alignSelf: 'stretch', alignItems: 'center' },
   joinBox: { gap: 12, padding: 16, borderRadius: 8, backgroundColor: colors.panel },
   label: { color: colors.subtext, fontSize: 13 },
-  codeInput: { color: colors.text, fontSize: 36, fontWeight: '800', letterSpacing: 16, textAlign: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: colors.background },
-  error: { color: colors.accent, fontSize: 14 },
+  codeInput: { ...common.input, fontSize: 36, fontWeight: '800', letterSpacing: 16, textAlign: 'center', paddingVertical: 8, borderRadius: 8 },
+  error: { color: colors.danger, fontSize: 14 },
 });

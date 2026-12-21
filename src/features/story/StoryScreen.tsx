@@ -132,7 +132,7 @@ export function StoryScreen() {
         <View style={styles.panel}>
           <Text style={styles.error}>{load.message}</Text>
           <Pressable accessibilityRole="button" onPress={() => void refresh()} style={({ pressed }) => [common.buttonSecondary, pressed && common.buttonPressed]}>
-            <Text style={common.buttonLabel}>다시 시도</Text>
+            <Text style={common.buttonSecondaryLabel}>다시 시도</Text>
           </Pressable>
         </View>
       )}
@@ -199,7 +199,7 @@ export function StoryScreen() {
               onPress={() => void simulate()}
               style={({ pressed }) => [common.buttonSecondary, (busy || !userId) && common.buttonDisabled, pressed && common.buttonPressed]}
             >
-              <Text style={common.buttonLabel}>개발용 가짜 클리어 ({enemyCount(stageDef)}마리)</Text>
+              <Text style={common.buttonSecondaryLabel}>개발용 가짜 클리어 ({enemyCount(stageDef)}마리)</Text>
             </Pressable>
           )}
         </View>
@@ -267,18 +267,19 @@ const styles = StyleSheet.create({
   fill: { height: '100%', backgroundColor: colors.accent },
   chapter: { gap: 8 },
   chapterTitle: { color: colors.muted, fontSize: 14, fontWeight: '700' },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.panel },
-  cardCurrent: { borderColor: colors.accent },
-  cardSelected: { backgroundColor: colors.panelHighlight },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line },
+  /** 지금 도전할 스테이지: 왼쪽 굵은 형광 줄 */
+  cardCurrent: { borderLeftWidth: 4, borderLeftColor: colors.accent },
+  cardSelected: common.selected,
   cardLocked: { opacity: 0.45 },
   cardCode: { color: colors.accent, fontSize: 16, fontWeight: '800', width: 36 },
   cardBody: { flex: 1, gap: 2 },
   cardName: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  cardStars: { color: '#f2cc60', fontSize: 16 },
+  cardStars: { color: colors.star, fontSize: 16 },
   panel: { padding: 16, borderRadius: 8, backgroundColor: colors.panel, gap: 10 },
   panelTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   meta: { color: colors.subtext, fontSize: 13 },
-  stars: { color: '#f2cc60', fontSize: 28 },
+  stars: { color: colors.star, fontSize: 28 },
   hint: { color: colors.subtext, fontSize: 13 },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

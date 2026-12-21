@@ -122,7 +122,7 @@ export function DuelResultScreen({
       style={styles.screen}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 32, paddingLeft: insets.left + 20, paddingRight: insets.right + 20 }]}
     >
-      <Text style={[styles.title, result.winner === 'ME' && styles.win]} accessibilityRole="header">
+      <Text style={[styles.title, result.winner === 'ME' && styles.win, result.winner === 'OPPONENT' && styles.lose]} accessibilityRole="header">
         {title}
       </Text>
       <Text style={styles.reason}>{END_REASON[result.reason]}</Text>
@@ -166,10 +166,10 @@ export function DuelResultScreen({
         <Text style={common.buttonLabel}>복수전</Text>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={share} style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed]}>
-        <Text style={common.buttonLabel}>결과 공유</Text>
+        <Text style={common.buttonSecondaryLabel}>결과 공유</Text>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={exit} style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed]}>
-        <Text style={common.buttonLabel}>나가기</Text>
+        <Text style={common.buttonSecondaryLabel}>나가기</Text>
       </Pressable>
       {error && <Text style={styles.error}>{error}</Text>}
     </ScrollView>
@@ -181,6 +181,7 @@ const styles = StyleSheet.create({
   content: { gap: 14, alignItems: 'stretch' },
   title: { color: colors.text, fontSize: 40, fontWeight: '900', textAlign: 'center' },
   win: { color: colors.accent },
+  lose: { color: colors.danger },
   reason: { color: colors.subtext, fontSize: 14, textAlign: 'center' },
   card: { padding: 16, borderRadius: 8, backgroundColor: colors.panel, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -191,5 +192,5 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontSize: 14 },
   notice: { color: colors.text, fontSize: 14, padding: 12, borderRadius: 8, backgroundColor: colors.panelHighlight },
   wide: { alignSelf: 'stretch', alignItems: 'center' },
-  error: { color: colors.accent, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

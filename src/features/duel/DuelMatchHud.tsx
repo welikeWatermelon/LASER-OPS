@@ -146,7 +146,7 @@ export function DuelMatchHud({
           onPress={() => trigger.reload(Date.now())}
           style={({ pressed }) => [common.buttonSecondary, !live && common.buttonDisabled, pressed && common.buttonPressed]}
         >
-          <Text style={common.buttonLabel}>장전</Text>
+          <Text style={common.buttonSecondaryLabel}>장전</Text>
         </Pressable>
         {measure ? (
           <Pressable
@@ -168,7 +168,7 @@ export function DuelMatchHud({
                 onPress={() => fire(TEST_MEASUREMENT)}
                 style={({ pressed }) => [common.buttonSecondary, !live && common.buttonDisabled, pressed && common.buttonPressed]}
               >
-                <Text style={common.buttonLabel}>개발용 테스트 발사</Text>
+                <Text style={common.buttonSecondaryLabel}>개발용 테스트 발사</Text>
               </Pressable>
             )}
           </View>
@@ -250,19 +250,19 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontSize: 14, fontWeight: '700' },
   hpTrack: { alignSelf: 'stretch', height: 10, borderRadius: 5, backgroundColor: colors.panel, overflow: 'hidden' },
   hpFill: { height: '100%', backgroundColor: colors.success },
-  hpFillRight: { alignSelf: 'flex-end', backgroundColor: colors.accent },
+  hpFillRight: { alignSelf: 'flex-end', backgroundColor: colors.danger },
   hpText: { color: colors.subtext, fontSize: 12 },
   banner: { padding: 10, borderRadius: 8, backgroundColor: colors.panelHighlight },
-  bannerWarn: { borderWidth: 1, borderColor: colors.accent },
+  bannerWarn: { borderWidth: 1, borderColor: colors.danger },
   bannerText: { color: colors.text, fontSize: 14 },
   big: { color: colors.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
   countdown: { color: colors.accent, fontSize: 96, fontWeight: '900' },
   crosshair: { color: colors.accent, fontSize: 48, fontWeight: '300' },
-  rejected: { color: colors.accent, fontSize: 14 },
+  rejected: { color: colors.danger, fontSize: 14 },
   bottom: { gap: 12, alignItems: 'center' },
   ammo: { color: colors.text, fontSize: 18, fontWeight: '700' },
   fire: { width: 120, height: 120, borderRadius: 60, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  fireLabel: { color: '#fff', fontSize: 22, fontWeight: '900' },
+  fireLabel: { color: colors.onAccent, fontSize: 22, fontWeight: '900' },
   noSensor: { alignItems: 'center', gap: 8 },
   noSensorText: { color: colors.subtext, fontSize: 13, textAlign: 'center' },
 });

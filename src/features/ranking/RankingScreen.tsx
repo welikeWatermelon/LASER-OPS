@@ -138,7 +138,7 @@ export function RankingScreen() {
           onPress={() => void simulate()}
           style={({ pressed }) => [common.buttonSecondary, (simulating || !userId) && common.buttonDisabled, pressed && common.buttonPressed]}
         >
-          <Text style={common.buttonLabel}>개발용 가짜 기록 (웨이브 5)</Text>
+          <Text style={common.buttonSecondaryLabel}>개발용 가짜 기록 (웨이브 5)</Text>
         </Pressable>
       )}
 
@@ -210,10 +210,10 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { color: colors.subtext, fontSize: 15 },
   tabs: { flexDirection: 'row', gap: 8 },
-  tab: { flex: 1, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.panel, alignItems: 'center' },
-  tabSelected: { backgroundColor: colors.accent },
+  tab: { ...common.outlined, flex: 1, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.panel, alignItems: 'center' },
+  tabSelected: common.selected,
   tabLabel: { color: colors.subtext, fontSize: 15, fontWeight: '600' },
-  tabLabelSelected: { color: '#fff' },
+  tabLabelSelected: { color: colors.accent },
   center: { marginTop: 48, alignItems: 'center', gap: 8 },
   reason: { color: colors.subtext, fontSize: 12, textAlign: 'center' },
   retry: { alignSelf: 'center', marginTop: 8 },
