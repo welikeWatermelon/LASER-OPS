@@ -34,7 +34,7 @@ iOS 앱은 Mac 없이 **EAS 클라우드 빌드**로 만들어서 iPhone에 설�
 
 서버 레포와 같은 폴더 옆에 받아두면 Claude Code가 양쪽을 같이 읽을 수 있어요.
 
-**UCRT64 터미널**, `/c/projects` 폴더에서:
+**UCRT64 터미널**, `/c/projects/LASER` 폴더에서:
 
 ```bash
 git clone https://github.com/welikeWatermelon/LASER-OPS.git
@@ -47,7 +47,7 @@ git clone https://github.com/welikeWatermelon/LASER-OPS-server.git
 
 > 첫 세팅 세션에서 실제 내용으로 채울 예정이에요. 큰 흐름은 아래와 같아요.
 
-1. **UCRT64 터미널, `/c/projects/LASER-OPS`**: `eas device:create` → iPhone에서 링크를 열어 프로필 설치 (기기 등록)
+1. **UCRT64 터미널, `/c/projects/LASER/LASER-OPS`**: `eas device:create` → iPhone에서 링크를 열어 프로필 설치 (기기 등록)
 2. **같은 터미널·폴더**: `eas build --profile development --platform ios` (클라우드 빌드, 끝나면 설치 링크가 나와요)
 3. **iPhone**: 링크로 설치 → 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기 (iOS 16 이상)
 4. **같은 터미널·폴더**: `npx expo start --dev-client` → iPhone의 개발 빌드에서 접속
@@ -61,7 +61,7 @@ git clone https://github.com/welikeWatermelon/LASER-OPS-server.git
 
 ## Claude Code로 작업하기
 
-**UCRT64 터미널**, `/c/projects/LASER-OPS` 폴더에서:
+**UCRT64 터미널**, `/c/projects/LASER/LASER-OPS` 폴더에서:
 
 ```bash
 claude                                 # 앱만 볼 때
