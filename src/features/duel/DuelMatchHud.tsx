@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type DuelMatchView, phaseAt } from '@/game/duelMatch';
@@ -8,33 +8,56 @@ import { DuelTrigger } from '@/game/duelTrigger';
 import type { ShotMeasurement, ShotRejectReason } from '@/net/protocol';
 import { colors, common } from '@/features/ui/theme';
 
-import type { DuelRoomConnection } from './duelRoomConnection';
+import type { ConnectionStatus, DuelRoomConnection } from './duelRoomConnection';
 
 /**
  * 1:1 경기 화면 HUD. **서버가 보낸 값만 그린다** (HP·점수·판 결과).
- * 발사는 측정값(조준 각도·거리·사람 인식)이 있어야 한다. 측정은 AR 카메라와 UWB가 붙는 개발 빌드에서 들어온다.
- * Expo Go에서는 측정원이 없어서, 개발 모드일 때만 가짜 측정값으로 쏘는 테스트 버튼을 보여준다.
+ * 발사는 측정값(조준 각도·거리·사람 인식)이 있어야 한다. 측정은 AR 카메라와 UWB가 붙는 빌드에서 들어온다.
+ * 측정원이 없는 빌드에서는 개발 모드일 때만 가짜 측정값으로 쏘는 테스트 버튼을 보여준다.
  */
 export function DuelMatchHud({
   match,
+  status,
   connection,
   measure,
   onForfeit,
 }: {
   match: DuelMatchView;
+  /** 내 실시간 연결 상태 */
+  status: ConnectionStatus;
   connection: DuelRoomConnection;
   /** 지금 조준 측정값. 측정원이 없으면 undefined */
   measure?: () => ShotMeasurement | null;
   onForfeit: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const now = useNow(100);
+  // HUD 전체는 1초에 4번만 다시 그린다. 남은 시간은 작은 컴포넌트가 따로 센다
+  const now = useNow(250);
   const info = match.info;
-  const trigger = useMemo(() => (info ? new DuelTrigger(info.weapon) : null), [info]);
+  const weapon = info?.weapon;
+  // 경기·무기 수치가 같으면 같은 방아쇠 (다시 연결해 MATCH_STATE를 받아도 탄창이 리셋되지 않게)
+  const trigger = useMemo(
+    () => (weapon ? new DuelTrigger(weapon) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [match.matchId, weapon?.damage, weapon?.rpm, weapon?.magazineSize, weapon?.reloadMs],
+  );
   const [lastShot, setLastShot] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // 판이 바뀌면 탄창을 채운다
-  useEffect(() => trigger?.reset(), [trigger, match.round]);
+  // 판이 바뀌면 그 자리에서 탄창을 채운다 (첫 프레임부터 맞게)
+  const roundRef = useRef<{ trigger: DuelTrigger | null; round: number }>({ trigger: null, round: -1 });
+  if (trigger && (roundRef.current.trigger !== trigger || roundRef.current.round !== match.round)) {
+    if (roundRef.current.trigger === trigger) trigger.reset();
+    roundRef.current = { trigger, round: match.round };
+  }
+
+  const phaseNow = phaseAt(match, now);
+  const countdown = Math.max(0, Math.ceil((match.startsAt - now) / 1000));
+  // 화면 읽기 사용자에게 카운트다운을 읽어 준다 (iOS)
+  useEffect(() => {
+    if (phaseNow === 'COUNTDOWN' && countdown > 0) AccessibilityInfo.announceForAccessibility(String(countdown));
+    if (phaseNow === 'LIVE') AccessibilityInfo.announceForAccessibility('시작');
+  }, [phaseNow, countdown]);
 
   if (!info || !trigger) {
     return (
@@ -44,17 +67,23 @@ export function DuelMatchHud({
     );
   }
 
-  const phase = phaseAt(match, now);
+  const phase = phaseNow;
   const ammo = trigger.read(now);
-  const secondsLeft = Math.max(0, Math.ceil((match.endsAt - now) / 1000));
-  const countdown = Math.max(0, Math.ceil((match.startsAt - now) / 1000));
-  const live = phase === 'LIVE';
+  const online = status === 'connected';
+  const live = phase === 'LIVE' && online;
 
   const fire = (measurement: ShotMeasurement | null) => {
-    if (!live || !measurement || !trigger.pull(Date.now())) return;
+    // 화면 갱신 주기와 상관없이 누른 순간의 시각으로 판단하고, 같은 시각을 보낸다
+    const t = Date.now();
+    if (!measurement || phaseAt(match, t) !== 'LIVE' || !trigger.canFire(t)) return;
     const shotId = randomUUID();
+    if (!connection.hitAuthority.submit({ shotId, firedAt: t, weaponCode: info.me.weaponCode, measurement })) {
+      setNotice('연결이 끊겨 쏘지 못했어요');
+      return;
+    }
+    trigger.pull(t);
+    setNotice(null);
     setLastShot(shotId);
-    connection.hitAuthority.submit({ shotId, firedAt: Date.now(), weaponCode: info.me.weaponCode, measurement });
   };
 
   const rejected = match.lastRejection && match.lastRejection.shotId === lastShot ? REJECT_LABEL[match.lastRejection.reason] : null;
@@ -69,9 +98,7 @@ export function DuelMatchHud({
         <Text style={styles.round}>
           {match.round > 0 ? `${match.round}판` : ''} · {info.bestOf}판 {Math.floor(info.bestOf / 2) + 1}선승
         </Text>
-        <Text style={styles.timer} accessibilityLabel={`남은 시간 ${secondsLeft}초`}>
-          {live ? `${secondsLeft}s` : ''}
-        </Text>
+        {phase === 'LIVE' ? <RoundTimer endsAt={match.endsAt} /> : <View style={styles.timerSlot} />}
       </View>
 
       <View style={styles.scoreRow}>
@@ -82,6 +109,11 @@ export function DuelMatchHud({
         <Side name={info.opponent.nickname} hp={match.hp.opponent} maxHp={info.playerHp} align="right" />
       </View>
 
+      {!online && (
+        <View style={[styles.banner, styles.bannerWarn]} accessibilityLiveRegion="assertive">
+          <Text style={styles.bannerText}>내 연결이 끊겨 다시 연결하는 중이에요 · 10초 안에 돌아오지 못하면 이 판은 져요</Text>
+        </View>
+      )}
       {!match.opponentConnected && (
         <View style={styles.banner}>
           <Text style={styles.bannerText}>
@@ -92,19 +124,16 @@ export function DuelMatchHud({
 
       <View style={styles.center}>
         {phase === 'WAITING' && <Text style={styles.big}>곧 시작해요</Text>}
-        {phase === 'COUNTDOWN' && (
-          <Text style={styles.countdown} accessibilityLiveRegion="polite">
-            {countdown}
-          </Text>
-        )}
+        {phase === 'COUNTDOWN' && <Text style={styles.countdown}>{countdown}</Text>}
+        {phase === 'ENDING' && <Text style={styles.big}>시간 종료</Text>}
         {phase === 'BREAK' && (
           <Text style={styles.big}>
             {match.lastRoundEnd ? ROUND_RESULT[match.lastRoundEnd.winner] : '다음 판 준비'}
             {match.lastRoundEnd ? `\n${END_REASON[match.lastRoundEnd.reason]}` : ''}
           </Text>
         )}
-        {live && <Text style={styles.crosshair}>+</Text>}
-        {rejected && <Text style={styles.rejected}>{rejected}</Text>}
+        {phase === 'LIVE' && <Text style={styles.crosshair}>+</Text>}
+        {(notice ?? rejected) && <Text style={styles.rejected}>{notice ?? rejected}</Text>}
       </View>
 
       <View style={styles.bottom}>
@@ -165,6 +194,17 @@ const REJECT_LABEL: Record<ShotRejectReason, string> = {
 const ROUND_RESULT = { ME: '이번 판 승리!', OPPONENT: '이번 판 패배', DRAW: '이번 판 무승부' } as const;
 export const END_REASON = { KO: 'HP 0', TIME: '시간 종료', FORFEIT: '상대 포기', DISCONNECT: '연결 끊김' } as const;
 
+/** 남은 시간만 0.1초마다 다시 그린다 */
+function RoundTimer({ endsAt }: { endsAt: number }) {
+  const now = useNow(100);
+  const secondsLeft = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  return (
+    <Text style={styles.timer} accessibilityLabel={`남은 시간 ${secondsLeft}초`}>
+      {secondsLeft}s
+    </Text>
+  );
+}
+
 function Side({ name, hp, maxHp, align }: { name: string; hp: number; maxHp: number; align: 'left' | 'right' }) {
   const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
   return (
@@ -172,7 +212,13 @@ function Side({ name, hp, maxHp, align }: { name: string; hp: number; maxHp: num
       <Text style={styles.name} numberOfLines={1}>
         {name}
       </Text>
-      <View style={styles.hpTrack} accessibilityLabel={`${name} HP ${hp}`}>
+      <View
+        style={styles.hpTrack}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={`${name} HP`}
+        accessibilityValue={{ min: 0, max: maxHp, now: hp }}
+      >
         <View style={[styles.hpFill, { width: `${ratio * 100}%` }, align === 'right' && styles.hpFillRight]} />
       </View>
       <Text style={styles.hpText}>HP {hp}</Text>
@@ -196,6 +242,7 @@ const styles = StyleSheet.create({
   link: { color: colors.subtext, fontSize: 15 },
   round: { color: colors.muted, fontSize: 14, fontWeight: '600' },
   timer: { color: colors.text, fontSize: 18, fontWeight: '800', minWidth: 48, textAlign: 'right' },
+  timerSlot: { minWidth: 48 },
   scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   score: { color: colors.text, fontSize: 28, fontWeight: '900' },
   side: { flex: 1, gap: 4 },
@@ -206,6 +253,7 @@ const styles = StyleSheet.create({
   hpFillRight: { alignSelf: 'flex-end', backgroundColor: colors.accent },
   hpText: { color: colors.subtext, fontSize: 12 },
   banner: { padding: 10, borderRadius: 8, backgroundColor: colors.panelHighlight },
+  bannerWarn: { borderWidth: 1, borderColor: colors.accent },
   bannerText: { color: colors.text, fontSize: 14 },
   big: { color: colors.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
   countdown: { color: colors.accent, fontSize: 96, fontWeight: '900' },

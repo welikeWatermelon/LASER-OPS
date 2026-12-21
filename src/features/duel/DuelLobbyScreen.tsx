@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import {
 import { DuelMatchHud } from './DuelMatchHud';
 import { DuelResultScreen } from './DuelResultScreen';
 import { lastRoom } from './lastRoom';
+import { useRecoveredResult } from './useRecoveredResult';
 import { roomApi } from './roomApi';
 import { useDuelRoom } from './useDuelRoom';
 
@@ -35,6 +36,10 @@ export function DuelLobbyScreen({ code }: { code: string }) {
   const [weapon, setWeapon] = useState<string>(config.weapons[0]?.code ?? 'BASIC');
   /** 결과 화면을 닫은 경기 (복수전을 눌러 대기실로 돌아감) */
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
+  // 끊긴 사이에 경기가 끝나 MATCH_END를 못 받았으면 서버에서 결과를 다시 읽는다
+  const recovered = useRecoveredResult(room, match);
+  const shown = match.result ? match : recovered;
+  const exiting = useRef(false);
 
   const me = room?.players.find((p) => p.isMe) ?? null;
   const opponent = room?.players.find((p) => !p.isMe) ?? null;
@@ -42,6 +47,8 @@ export function DuelLobbyScreen({ code }: { code: string }) {
   const waiting = room?.state === 'WAITING';
 
   const exit = async (callLeave: boolean) => {
+    if (exiting.current) return;
+    exiting.current = true;
     if (callLeave) await roomApi?.leave(code);
     await lastRoom.set(null);
     connection?.stop();
@@ -66,20 +73,21 @@ export function DuelLobbyScreen({ code }: { code: string }) {
   }, [closed, connection]);
 
   // 결과 화면: 경기가 끝났고 아직 복수전으로 넘어가지 않았다
-  if (match.result && match.matchId !== dismissedMatch) {
+  if (shown?.result && shown.matchId !== dismissedMatch) {
     return (
       <DuelResultScreen
         code={code}
-        match={match}
+        match={shown}
         room={room}
-        onRematched={() => setDismissedMatch(match.matchId)}
-        onExit={() => void exit(true)}
+        closed={closed}
+        onRematched={() => setDismissedMatch(shown.matchId)}
+        onExit={() => void exit(!closed)}
       />
     );
   }
   // 경기 화면
-  if (room?.state === 'PLAYING' && match.info && !match.result && connection) {
-    return <DuelMatchHud match={match} connection={connection} onForfeit={leave} />;
+  if (room?.state === 'PLAYING' && match.info && match.matchId === room.matchId && !match.result && connection) {
+    return <DuelMatchHud match={match} status={status} connection={connection} onForfeit={leave} />;
   }
 
   const share = () => {

@@ -70,6 +70,8 @@ export class DuelRoomConnection {
   private failuresBeforeConnect = 0;
   private attempt = 0;
   private retryHandle: unknown = null;
+  /** 지금 연결에서 상태를 받아 본 경기 (같은 경기를 두 번 구독하지 않게) */
+  private watchedMatches = new Set<string>();
   private snapshot: DuelRoomSnapshot = { status: 'connecting', room: null, closed: false, lastError: null, match: EMPTY_MATCH };
   private readonly schedule: (fn: () => void, ms: number) => unknown;
   private readonly cancel: (handle: unknown) => void;
@@ -175,20 +177,46 @@ export class DuelRoomConnection {
       const { code: errorCode, message } = (body ?? {}) as { code?: unknown; message?: unknown };
       if (typeof errorCode === 'string') this.update({ ...this.snapshot, lastError: { code: errorCode, message: String(message ?? '') } });
     });
-    client.subscribe('/user/queue/room', (body) => this.update(applyRoomMessage(this.snapshot, body, code)));
+    this.watchedMatches = new Set();
+    client.subscribe('/user/queue/room', (body) => this.onRoomMessage(body));
     client.subscribe('/user/queue/match', (body) => this.onMatchMessage(body));
-    client.subscribe(`/app/rooms/${code}/state`, (body) => this.update(applyRoomMessage(this.snapshot, body, code)));
-    // 경기 중에 다시 연결하면 지금 경기 상태를 한 번 받아 화면을 맞춘다 (realtime.md 재접속)
-    const playingMatch = this.snapshot.room?.state === 'PLAYING' ? (this.snapshot.room.matchId ?? this.snapshot.match.matchId) : null;
-    if (playingMatch) client.subscribe(`/app/matches/${playingMatch}/state`, (body) => this.onMatchMessage(body));
+    client.subscribe(`/app/rooms/${code}/state`, (body) => this.onRoomMessage(body));
     client.connect();
+  }
+
+  private onRoomMessage(body: unknown) {
+    this.update(applyRoomMessage(this.snapshot, body, this.options.code));
+    this.watchMatchState();
+  }
+
+  /**
+   * 방이 경기 중인데 이 연결에서 그 경기 상태를 아직 안 받았으면 한 번 받는다 (realtime.md 재접속).
+   * 앱을 새로 켰거나, 끊긴 사이에 경기가 시작됐거나, 다시 연결한 경우 모두 여기로 온다.
+   */
+  private watchMatchState() {
+    const client = this.client;
+    const room = this.snapshot.room;
+    if (!client || room?.state !== 'PLAYING' || !room.matchId || this.watchedMatches.has(room.matchId)) return;
+    const matchId = room.matchId;
+    this.watchedMatches.add(matchId);
+    let unsubscribe: (() => void) | null = null;
+    let answered = false;
+    unsubscribe = client.subscribe(`/app/matches/${matchId}/state`, (body) => {
+      answered = true;
+      unsubscribe?.();
+      this.onMatchMessage(body);
+    });
+    if (answered) unsubscribe();
   }
 
   private onMatchMessage(body: unknown) {
     const message = parseMatchMessage(body);
     if (!message) return;
+    const next = reduceMatch(this.snapshot.match, message, this.now());
+    if (next === this.snapshot.match) return;
+    // 화면 상태가 받아들인 명중만 판정 주체로 넘긴다 (다른 경기·지난 판 HIT은 둘 다 버린다)
     if (message.type === 'HIT') this.hitAuthority.receive(message);
-    this.update({ ...this.snapshot, match: reduceMatch(this.snapshot.match, message, this.now()) });
+    this.update({ ...this.snapshot, match: next });
   }
 
   private retryLater() {

@@ -17,6 +17,69 @@ const start: MatchStartMessage = {
 };
 
 describe('reduceMatch', () => {
+  const stateOf = (matchId: string, extra: Record<string, unknown> = {}) =>
+    ({
+      ...start,
+      type: 'MATCH_STATE',
+      matchId,
+      phase: 'LIVE',
+      round: 1,
+      serverTime: 50_000,
+      startsAt: 40_000,
+      endsAt: 130_000,
+      nextRoundAt: null,
+      hp: { me: 100, opponent: 100 },
+      score: { me: 0, opponent: 0 },
+      opponentConnected: true,
+      opponentLossAt: null,
+      ...extra,
+    }) as never;
+
+  it('다른 경기의 MATCH_STATE를 받으면 지난 경기의 결과·저장 알림이 남지 않는다', () => {
+    let v = reduceMatch(EMPTY_MATCH, start, 0);
+    v = reduceMatch(v, { type: 'MATCH_END', matchId: 'm1', winner: 'ME', reason: 'KO', score: { me: 2, opponent: 0 }, wager: '', stats: { me: { shots: 1, hits: 1 }, opponent: { shots: 0, hits: 0 } } }, 10);
+    v = reduceMatch(v, { type: 'MATCH_SAVED', matchId: 'm1', headToHead: { wins: 1, losses: 0, draws: 0 }, shareUrl: null }, 20);
+    v = reduceMatch(v, stateOf('m2'), 45_000);
+    expect(v.matchId).toBe('m2');
+    expect(v.result).toBeNull();
+    expect(v.saved).toBeNull();
+    expect(phaseAt(v, 45_000)).toBe('LIVE');
+  });
+
+  it('경기를 모를 때 온 판·명중·끝 메시지는 버린다', () => {
+    const round = { type: 'ROUND_START', matchId: 'mx', round: 2, serverTime: 1, startsAt: 1, endsAt: 2, hp: { me: 1, opponent: 1 }, score: { me: 0, opponent: 0 } } as const;
+    expect(reduceMatch(EMPTY_MATCH, round, 0)).toBe(EMPTY_MATCH);
+    const end = { type: 'MATCH_END', matchId: 'mx', winner: 'ME', reason: 'KO', score: { me: 1, opponent: 0 }, wager: '', stats: { me: { shots: 0, hits: 0 }, opponent: { shots: 0, hits: 0 } } } as const;
+    expect(reduceMatch(EMPTY_MATCH, end, 0)).toBe(EMPTY_MATCH);
+  });
+
+  it('판 시간이 다 되면 ROUND_END 전이라도 LIVE가 아니다', () => {
+    let v = reduceMatch(EMPTY_MATCH, start, 0);
+    v = reduceMatch(v, { type: 'ROUND_START', matchId: 'm1', round: 1, serverTime: 1_000, startsAt: 2_000, endsAt: 92_000, hp: { me: 100, opponent: 100 }, score: { me: 0, opponent: 0 } }, 1_000);
+    expect(phaseAt(v, 91_999)).toBe('LIVE');
+    expect(phaseAt(v, 92_000)).toBe('ENDING');
+  });
+
+  it('같은 경기 안에서는 시계 차이 중 가장 큰 값을 쓰고, 새 경기에서는 다시 잰다', () => {
+    let v = reduceMatch(EMPTY_MATCH, start, 0);
+    const round = (n: number, serverTime: number) =>
+      ({ type: 'ROUND_START', matchId: 'm1', round: n, serverTime, startsAt: serverTime + 3_000, endsAt: serverTime + 93_000, hp: { me: 100, opponent: 100 }, score: { me: 0, opponent: 0 } }) as const;
+    v = reduceMatch(v, round(1, 10_000), 5_000); // 차이 5000
+    v = reduceMatch(v, round(2, 20_000), 15_800); // 늦게 처리됨: 4200
+    expect(v.clockOffsetMs).toBe(5_000);
+    v = reduceMatch(v, { ...start, matchId: 'm3' }, 30_000);
+    v = reduceMatch(v, { ...round(1, 40_000), matchId: 'm3' }, 37_000);
+    expect(v.clockOffsetMs).toBe(3_000);
+  });
+
+  it('같은 경기 MATCH_STATE: 지금 판이 아닌 판 결과는 지운다', () => {
+    let v = reduceMatch(EMPTY_MATCH, start, 0);
+    v = reduceMatch(v, { type: 'ROUND_START', matchId: 'm1', round: 1, serverTime: 1_000, startsAt: 2_000, endsAt: 92_000, hp: { me: 100, opponent: 100 }, score: { me: 0, opponent: 0 } }, 1_000);
+    v = reduceMatch(v, { type: 'ROUND_END', matchId: 'm1', round: 1, winner: 'ME', reason: 'KO', score: { me: 1, opponent: 0 } }, 30_000);
+    v = reduceMatch(v, stateOf('m1', { round: 2 }), 45_000);
+    expect(v.lastRoundEnd).toBeNull();
+  });
+
   it('시작 → 판 시작(시계 차이 반영) → 명중 → 판 끝 → 경기 끝', () => {
     let v = reduceMatch(EMPTY_MATCH, start, 1000);
     expect(v.hp).toEqual({ me: 100, opponent: 100 });

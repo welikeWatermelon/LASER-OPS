@@ -252,16 +252,29 @@ describe('DuelRoomConnection', () => {
     conn.stop();
   });
 
-  it('경기 중에 다시 연결하면 지금 경기 상태도 구독한다', async () => {
+  it('경기 중에 다시 연결하면, 방 상태를 받은 뒤 지금 경기 상태를 한 번 구독한다', async () => {
     const { conn, sockets, timers } = await setup();
     sockets[0].connectFully();
     sockets[0].deliver(1, { type: 'ROOM_STATE', code: '4821', room: room(7, { state: 'PLAYING', matchId: 'm-9' }) });
+    expect(destinations(sockets[0]).at(-1)).toBe('/app/matches/m-9/state');
     sockets[0].dropFromServer();
     timers.shift()?.();
     await Promise.resolve();
     await Promise.resolve();
     sockets[1].connectFully();
+    sockets[1].deliver(3, { type: 'ROOM_STATE', code: '4821', room: room(7, { state: 'PLAYING', matchId: 'm-9' }) });
     expect(destinations(sockets[1]).at(-1)).toBe('/app/matches/m-9/state');
+    // 같은 연결에서 같은 경기는 두 번 구독하지 않는다
+    sockets[1].deliver(1, { type: 'ROOM_STATE', code: '4821', room: room(8, { state: 'PLAYING', matchId: 'm-9' }) });
+    expect(destinations(sockets[1]).filter((d) => d === '/app/matches/m-9/state')).toHaveLength(1);
     conn.stop();
+  });
+
+  it('처음 연결했는데 이미 경기 중이면(앱을 다시 켬) 경기 상태를 받아 화면을 그린다', async () => {
+    const { conn, sockets } = await setup();
+    sockets[0].connectFully();
+    sockets[0].deliver(3, { type: 'ROOM_STATE', code: '4821', room: room(5, { state: 'PLAYING', matchId: 'm-2' }) });
+    expect(destinations(sockets[0]).at(-1)).toBe('/app/matches/m-2/state');
+    expect(conn.current.match.info).toBeNull();
   });
 });

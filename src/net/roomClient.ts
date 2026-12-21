@@ -111,7 +111,6 @@ export function describeRoomError(code: string | null): string {
     case 'ROOM_NOT_WAITING':
       return '이미 시작한 방이에요';
     case 'TOO_MANY_REQUESTS':
-    case 'RATE_LIMITED':
       return '요청이 너무 많아요. 잠시 후 다시 시도해 주세요';
     case 'ALREADY_IN_OTHER_ROOM':
       return '다른 방에 들어가 있어요. 그 방에서 먼저 나와 주세요';

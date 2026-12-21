@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,8 +10,9 @@ import { colors, common } from '@/features/ui/theme';
 import { END_REASON } from './DuelMatchHud';
 import { matchApi, roomApi } from './roomApi';
 
-/** MATCH_SAVED가 이만큼 안 오면 GET /matches/{id}로 읽는다 (realtime.md) */
+/** MATCH_SAVED가 이만큼 안 오면 GET /matches/{id}로 읽는다 (realtime.md). 실패하면 몇 번 더 */
 const SAVED_FALLBACK_MS = 4000;
+const SAVED_RETRIES = 3;
 
 type Record3 = { wins: number; losses: number; draws: number };
 
@@ -23,18 +24,23 @@ export function DuelResultScreen({
   code,
   match,
   room,
+  closed,
   onRematched,
   onExit,
 }: {
   code: string;
   match: DuelMatchView;
   room: LobbyRoom | null;
+  /** 방장이 나가 방이 닫힘 (복수전 불가) */
+  closed: boolean;
   onRematched: () => void;
   onExit: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const result = match.result;
   const [record, setRecord] = useState<Record3 | null>(match.saved?.headToHead ?? null);
+  const [recordFailed, setRecordFailed] = useState(false);
+  const pressing = useRef(false);
   const [shareUrl, setShareUrl] = useState<string | null>(match.saved?.shareUrl ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,16 +54,26 @@ export function DuelResultScreen({
     const matchId = match.matchId;
     if (!matchId || !matchApi) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      void matchApi?.result(matchId).then((r) => {
-        if (cancelled || r.kind !== 'ok') return;
-        setRecord(r.value.headToHead);
-        setShareUrl(r.value.shareUrl);
-      });
-    }, SAVED_FALLBACK_MS);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const attempt = (left: number) => {
+      timer = setTimeout(() => {
+        void matchApi?.result(matchId).then((r) => {
+          if (cancelled) return;
+          if (r.kind === 'ok') {
+            setRecord(r.value.headToHead);
+            setShareUrl(r.value.shareUrl);
+          } else if (left > 1) {
+            attempt(left - 1);
+          } else {
+            setRecordFailed(true);
+          }
+        });
+      }, SAVED_FALLBACK_MS);
+    };
+    attempt(SAVED_RETRIES);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     };
   }, [match.saved, match.matchId]);
 
@@ -73,18 +89,26 @@ export function DuelResultScreen({
         ? `내기: ${wager} → 내 몫`
         : `내기: ${wager} → 무승부`
     : null;
-  const opponentLeft = room !== null && !room.players.some((p) => !p.isMe);
-  const opponentWantsRematch = room?.state === 'WAITING';
+  const opponentLeft = !closed && room !== null && !room.players.some((p) => !p.isMe);
+  const opponentWantsRematch = !closed && room?.state === 'WAITING';
 
   const rematch = async () => {
-    if (!roomApi || busy) return;
+    if (!roomApi || pressing.current || closed) return;
+    pressing.current = true;
     setBusy(true);
     setError(null);
     const r = await roomApi.rematch(code);
+    pressing.current = false;
     setBusy(false);
     if (r.kind === 'ok') onRematched();
     else if (r.kind === 'rejected') setError(describeRoomError(r.code));
     else setError(`서버에 연결하지 못했어요 (${r.reason})`);
+  };
+
+  const exit = () => {
+    if (pressing.current) return;
+    pressing.current = true;
+    onExit();
   };
 
   const share = () => {
@@ -120,25 +144,31 @@ export function DuelResultScreen({
           명중률 {myAccuracy === null ? '-' : `${myAccuracy}%`} ({result.stats.me.hits}/{result.stats.me.shots})
         </Text>
         <Text style={styles.meta} accessibilityLabel={record ? `둘의 전적 ${record.wins}승 ${record.losses}패 ${record.draws}무` : '둘의 전적 불러오는 중'}>
-          둘의 전적 {record ? `${record.wins}승 ${record.losses}패${record.draws ? ` ${record.draws}무` : ''}` : '…'}
+          둘의 전적{' '}
+          {record
+            ? `${record.wins}승 ${record.losses}패${record.draws ? ` ${record.draws}무` : ''}`
+            : recordFailed
+              ? '불러오지 못했어요'
+              : '…'}
         </Text>
       </View>
 
+      {closed && <Text style={styles.notice}>방장이 나가서 방이 닫혔어요. 복수전은 새 방에서 해 주세요.</Text>}
       {opponentLeft && <Text style={styles.notice}>상대가 방에서 나갔어요. 복수전을 누르면 새 상대를 기다려요.</Text>}
       {!opponentLeft && opponentWantsRematch && <Text style={styles.notice}>상대가 복수전을 원해요!</Text>}
 
       <Pressable
         accessibilityRole="button"
-        disabled={busy}
+        disabled={busy || closed}
         onPress={() => void rematch()}
-        style={({ pressed }) => [common.button, styles.wide, busy && common.buttonDisabled, pressed && common.buttonPressed]}
+        style={({ pressed }) => [common.button, styles.wide, (busy || closed) && common.buttonDisabled, pressed && common.buttonPressed]}
       >
         <Text style={common.buttonLabel}>복수전</Text>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={share} style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed]}>
         <Text style={common.buttonLabel}>결과 공유</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={onExit} style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed]}>
+      <Pressable accessibilityRole="button" onPress={exit} style={({ pressed }) => [common.buttonSecondary, styles.wide, pressed && common.buttonPressed]}>
         <Text style={common.buttonLabel}>나가기</Text>
       </Pressable>
       {error && <Text style={styles.error}>{error}</Text>}

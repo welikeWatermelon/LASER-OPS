@@ -64,10 +64,11 @@ export class ServerHitAuthority implements HitAuthority {
     private readonly toServerTime: (local: number) => number,
   ) {}
 
-  submit(shot: ShotInput): void {
+  /** 보냈으면 true. 연결이 없거나 경기를 모르면 false (그 발사는 없던 걸로 한다) */
+  submit(shot: ShotInput): boolean {
     // 1:1은 상대가 한 명이라 targetId를 보내지 않는다 (game-events.md)
     const { targetId: _ignored, ...rest } = shot;
-    this.send({ ...rest, firedAt: this.toServerTime(shot.firedAt) });
+    return this.send({ ...rest, firedAt: this.toServerTime(shot.firedAt) });
   }
 
   /** 서버 HIT을 받았을 때 부른다 */
