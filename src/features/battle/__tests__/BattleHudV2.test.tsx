@@ -14,6 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { BattleHudV2, type BattleGame } from '../BattleHudV2';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('@/gfx/GunViewmodel', () => ({ GunViewmodel: () => null }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), notificationAsync: jest.fn(), ImpactFeedbackStyle: { Light: 'l', Medium: 'm', Heavy: 'h' }, NotificationFeedbackType: { Warning: 'w' } }));
 jest.mock('@expo-google-fonts/barlow-condensed', () => ({ useFonts: () => [true], BarlowCondensed_600SemiBold: 1, BarlowCondensed_700Bold: 2 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));

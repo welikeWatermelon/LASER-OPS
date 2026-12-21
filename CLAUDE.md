@@ -25,13 +25,22 @@
 src/app/              화면 라우팅 (Expo Router)
 src/game/             게임 코어. 순수 TypeScript
 src/ar/               ViroReact 씬, 적 모델, 카메라 포즈 읽기
+src/gfx/              카메라 위에 겹치는 3D (expo-gl + three.js, @react-three/fiber/native). 총 뷰모델·적 3D
 src/features/<기능>/  화면 조립 (single, duel, multi, auth, ranking, settings)
 src/net/              REST·WebSocket 클라이언트, protocol.ts(계약 타입)
 src/store/            설정·진행도 로컬 저장
 src/config/           기본 게임 설정 JSON (서버 game_configs와 같은 모양)
+assets/models/        3D 모델 GLB (weapon/, enemy/<종류>/). 규칙은 budgets.json, 검사는 npm run check:models
 native/uwb/           (2단계) Swift Nearby Interaction 모듈
 docs/                 기준 문서
 ```
+
+## 3D 렌더 (dev/orders/002 GFX-01, 2026-12-22)
+
+- Expo Go 단계에서는 expo-gl + three.js(@react-three/fiber/native)로 카메라 위에 투명하게 그린다. ViroReact는 개발 빌드가 생기면 같은 GLB로 옮긴다
+- 그래서 애니메이션은 ViroReact처럼 "한 번에 클립 하나"만 튼다 (`src/gfx/gunAnimator.ts`). 섞어야 하는 자세(정조준)는 코드로 더한다
+- 3D가 실패하면 2D로 대신한다 (GlErrorBoundary). 화면 판정·HP는 3D와 상관없이 게임 코어가 정한다
+- GLB의 노드·애니메이션 이름은 `assets/models/budgets.json`이 기준이다. 에셋을 바꾸면 `npm run check:models`가 CI에서 검사한다
 
 ## 게임 코어 규칙
 
