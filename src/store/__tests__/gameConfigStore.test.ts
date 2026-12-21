@@ -88,6 +88,53 @@ describe('게임 설정 고르기 (서버 → 저장본 → 기본값)', () => {
     expect(resolved.source).toBe('cache');
   });
 
+  test('ETag 없이 받은 설정은 etag null로 저장하고, 다음 실행엔 If-None-Match 없이 물어본다', async () => {
+    const storage = memoryStorage();
+    await resolveGameConfig({
+      storage,
+      defaults: DEFAULTS,
+      fetchRemote: remote({ kind: 'updated', config: config(2), etag: null }),
+    });
+    const next = remote({ kind: 'not-modified' });
+    const resolved = await resolveGameConfig({ storage, defaults: DEFAULTS, fetchRemote: next });
+
+    expect(next).toHaveBeenCalledWith(null);
+    expect(resolved).toEqual({ config: config(2), source: 'cache' });
+  });
+
+  test('저장본이 없는데 304가 오면 기본값', async () => {
+    const resolved = await resolveGameConfig({
+      storage: memoryStorage(),
+      defaults: DEFAULTS,
+      fetchRemote: remote({ kind: 'not-modified' }),
+    });
+    expect(resolved).toEqual({ config: DEFAULTS, source: 'default' });
+  });
+
+  test('저장본이 version 0이면(서버가 줄 수 없는 값) 버린다', async () => {
+    const resolved = await resolveGameConfig({
+      storage: memoryStorage({ config: config(0), etag: '"0"' }),
+      defaults: DEFAULTS,
+      fetchRemote: null,
+    });
+    expect(resolved.source).toBe('default');
+  });
+
+  test('저장소가 응답하지 않아도 로딩에 갇히지 않고 기본값으로 간다', async () => {
+    jest.useFakeTimers();
+    try {
+      const storage: KeyValueStorage = {
+        getItem: () => new Promise<string | null>(() => {}),
+        setItem: async () => {},
+      };
+      const pending = resolveGameConfig({ storage, defaults: DEFAULTS, fetchRemote: null });
+      await jest.advanceTimersByTimeAsync(2000);
+      expect((await pending).source).toBe('default');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('저장에 실패해도 받은 설정은 쓴다', async () => {
     const storage: KeyValueStorage = {
       getItem: async () => null,

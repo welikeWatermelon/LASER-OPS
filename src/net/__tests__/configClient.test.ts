@@ -58,6 +58,29 @@ describe('GET /config/game', () => {
     expect(result.kind).toBe('failed');
   });
 
+  test('서버가 version 0을 주면 기본값과 헷갈리므로 failed', async () => {
+    const result = await fetchGameConfig('http://pc:8080', { fetchFn: respond(200, { ...body, version: 0 }) });
+    expect(result.kind).toBe('failed');
+  });
+
+  test('200인데 본문이 JSON이 아니면(와이파이 로그인 페이지 등) failed', async () => {
+    const fetchFn = jest.fn(async () => ({
+      status: 200,
+      ok: true,
+      headers: { get: () => null },
+      json: async () => {
+        throw new SyntaxError('JSON Parse error: Unexpected character: <');
+      },
+    })) as unknown as typeof fetch;
+    const result = await fetchGameConfig('http://pc:8080', { fetchFn });
+    expect(result.kind).toBe('failed');
+  });
+
+  test('ETag 헤더가 없으면 etag는 null', async () => {
+    const result = await fetchGameConfig('http://pc:8080', { fetchFn: respond(200, body) });
+    expect(result).toMatchObject({ kind: 'updated', etag: null });
+  });
+
   test('네트워크 오류면 던지지 않고 failed', async () => {
     const fetchFn = jest.fn(async () => {
       throw new TypeError('Network request failed');

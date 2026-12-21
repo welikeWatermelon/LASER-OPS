@@ -1,4 +1,4 @@
-import { type GameConfig, parseGameConfig } from '@/game/gameConfig';
+import { type GameConfig, MIN_SERVER_CONFIG_VERSION, parseGameConfig } from '@/game/gameConfig';
 
 export type FetchConfigResult =
   | { kind: 'updated'; config: GameConfig; etag: string | null }
@@ -36,7 +36,7 @@ export async function fetchGameConfig(
     if (response.status === 304) return { kind: 'not-modified' };
     if (!response.ok) return { kind: 'failed', reason: `HTTP ${response.status}` };
 
-    const config = parseGameConfig(await response.json());
+    const config = parseGameConfig(await response.json(), MIN_SERVER_CONFIG_VERSION);
     if (!config) return { kind: 'failed', reason: '응답 모양이 계약과 다름' };
     return { kind: 'updated', config, etag: response.headers.get('ETag') };
   } catch (error) {

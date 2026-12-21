@@ -1,4 +1,4 @@
-import { type GameConfig, parseGameConfig } from '@/game/gameConfig';
+import { type GameConfig, MIN_SERVER_CONFIG_VERSION, parseGameConfig } from '@/game/gameConfig';
 import type { FetchConfigResult } from '@/net/configClient';
 
 /** AsyncStorage와 같은 모양. 테스트에서는 메모리 구현을 넣는다 */
@@ -20,14 +20,34 @@ type CachedConfig = { config: GameConfig; etag: string | null };
 
 export const CONFIG_STORAGE_KEY = 'laserops.gameConfig.v1';
 
+/** 저장소가 응답하지 않아도 로딩 화면에 갇히지 않게 하는 한도 */
+const STORAGE_TIMEOUT_MS = 2000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`저장소가 ${ms}ms 안에 응답하지 않음`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function loadCached(storage: KeyValueStorage): Promise<CachedConfig | null> {
   try {
-    const raw = await storage.getItem(CONFIG_STORAGE_KEY);
+    const raw = await withTimeout(storage.getItem(CONFIG_STORAGE_KEY), STORAGE_TIMEOUT_MS);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return null;
     const { config, etag } = parsed as { config?: unknown; etag?: unknown };
-    const valid = parseGameConfig(config);
+    // 저장본은 서버에서 받은 것만 있으므로 서버 규칙(version ≥ 1)으로 검사
+    const valid = parseGameConfig(config, MIN_SERVER_CONFIG_VERSION);
     // 깨진 저장본은 없는 것으로 친다. 다음에 서버에서 받으면 덮어쓴다
     if (!valid) return null;
     return { config: valid, etag: typeof etag === 'string' ? etag : null };
@@ -38,7 +58,7 @@ async function loadCached(storage: KeyValueStorage): Promise<CachedConfig | null
 
 async function saveCached(storage: KeyValueStorage, cached: CachedConfig): Promise<void> {
   try {
-    await storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cached));
+    await withTimeout(storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cached)), STORAGE_TIMEOUT_MS);
   } catch {
     // 저장에 실패해도 이번 실행에는 받은 설정을 쓴다
   }

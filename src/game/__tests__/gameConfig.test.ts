@@ -10,6 +10,11 @@ describe('게임 설정 모양 검사', () => {
     expect(parseGameConfig(valid)).toEqual({ version: 1, weapons: [weapon], enemies: [enemy], stages: [] });
   });
 
+  test('최소 버전보다 낮으면 거절 (서버 응답은 1 이상)', () => {
+    expect(parseGameConfig({ ...valid, version: 0 }, 1)).toBeNull();
+    expect(parseGameConfig({ ...valid, version: 1 }, 1)?.version).toBe(1);
+  });
+
   test('앱 기본값은 계약 모양을 지키고 version 0이다', () => {
     expect(DEFAULT_GAME_CONFIG.version).toBe(0);
     expect(DEFAULT_GAME_CONFIG.weapons[0]).toEqual(weapon);
@@ -30,6 +35,8 @@ describe('게임 설정 모양 검사', () => {
     ['반지름 음수', { ...valid, enemies: [{ ...enemy, radiusM: -0.3 }] }],
     ['코드가 빈 문자열', { ...valid, enemies: [{ ...enemy, code: '' }] }],
     ['여러 무기 중 하나만 이상함', { ...valid, weapons: [weapon, { ...weapon, code: 'X', magazineSize: 0 }] }],
+    ['무기 코드 중복', { ...valid, weapons: [weapon, { ...weapon, name: '또 기본' }] }],
+    ['적 코드 중복', { ...valid, enemies: [enemy, { ...enemy }] }],
   ])('%s → 통째로 거절', (_, raw) => {
     expect(parseGameConfig(raw)).toBeNull();
   });

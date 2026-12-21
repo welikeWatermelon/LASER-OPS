@@ -103,6 +103,8 @@ npx expo start --dev-client
 - `.env`를 바꾸면 개발 서버만 다시 켜면 돼요 (다시 빌드할 필요 없음)
 - iPhone에서 서버에 안 붙으면 Windows 방화벽에서 8080 포트(Java)를 허용해요. 붙지 않아도 게임은 기본값으로 돌아가요
 - `--tunnel`로 붙은 경우엔 iPhone이 PC의 LAN IP에 닿지 않을 수 있어요. 같은 Wi-Fi에서 확인해요
+- 설정 저장에 `@react-native-async-storage/async-storage`(네이티브 패키지)를 써요. 이 패키지가 들어가기 전에 만든 개발 빌드가 있다면 2번부터 다시 빌드해요
+- `.env`는 PC의 개발 서버(Metro)만 읽어요. 나중에 EAS에서 JS까지 넣어 빌드(preview·출시)할 때는 `eas.json`이나 EAS 환경변수에 주소를 따로 넣고, 서버는 https여야 해요
 
 ### 4. 화면 확인
 

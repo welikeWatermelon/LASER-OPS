@@ -53,18 +53,26 @@ function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[]
   return items.every((item): item is T => item !== null) ? items : null;
 }
 
+const hasUniqueCodes = (items: { code: string }[]) => new Set(items.map((item) => item.code)).size === items.length;
+
+/** 서버가 내려주는 설정의 최소 버전. 0은 앱 내장 기본값만 쓴다 */
+export const MIN_SERVER_CONFIG_VERSION = 1;
+
 /**
  * 서버 응답이나 저장본을 검사한다. 하나라도 이상하면 통째로 null.
+ * 규칙은 docs/contracts/game-config.md "값 규칙"이고 서버(GameConfigValidator)도 같은 규칙을 쓴다.
  * 이상한 설정을 일부만 쓰면 게임이 어긋나므로, 차라리 저장본·기본값을 쓴다.
  * 무기·적이 하나도 없으면 게임을 할 수 없으므로 이것도 null.
+ * 선택 화면이 생기기 전까지 weapons[0]이 기본 무기, enemies[0]이 기본 적이다.
  */
-export function parseGameConfig(raw: unknown): GameConfig | null {
+export function parseGameConfig(raw: unknown, minVersion = 0): GameConfig | null {
   if (!isRecord(raw)) return null;
   const { version, stages } = raw;
-  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return null;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < minVersion) return null;
   if (!Array.isArray(stages)) return null;
   const weapons = parseList(raw.weapons, parseWeapon);
   const enemies = parseList(raw.enemies, parseEnemy);
   if (!weapons || !enemies) return null;
+  if (!hasUniqueCodes(weapons) || !hasUniqueCodes(enemies)) return null;
   return { version, weapons, enemies, stages };
 }

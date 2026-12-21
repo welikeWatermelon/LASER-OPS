@@ -28,7 +28,8 @@ export function GameConfigProvider({ children }: { children: ReactNode }) {
         fetchError: String(error),
       }))
       .then((result) => {
-        if (result.fetchError) console.warn('[config] 서버 설정을 못 받았습니다:', result.fetchError);
+        // 서버 주소를 안 정한 건 의도한 상태라 경고하지 않는다
+        if (result.fetchError && API_BASE_URL) console.warn('[config] 서버 설정을 못 받았습니다:', result.fetchError);
         if (!cancelled) setResolved(result);
       });
     return () => {
