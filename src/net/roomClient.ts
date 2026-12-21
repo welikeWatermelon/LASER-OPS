@@ -80,6 +80,8 @@ export type RoomApi = {
   join(code: string): Promise<ApiResult<LobbyRoom>>;
   leave(code: string): Promise<ApiResult<true>>;
   updateSettings(code: string, change: Partial<DuelSettings>): Promise<ApiResult<LobbyRoom>>;
+  /** 복수전: 끝난 방을 같은 규칙으로 대기로 되돌린다. 상대가 먼저 눌렀어도 성공 */
+  rematch(code: string): Promise<ApiResult<LobbyRoom>>;
 };
 
 const json = (body: unknown): RequestInit => ({
@@ -95,6 +97,7 @@ export function createRoomApi(request: AuthorizedRequest): RoomApi {
     leave: (code) => request(`/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST' }, () => true as const),
     updateSettings: (code, change) =>
       request(`/rooms/${encodeURIComponent(code)}/settings`, { method: 'PATCH', ...json(change) }, parseRoom),
+    rematch: (code) => request(`/rooms/${encodeURIComponent(code)}/rematch`, { method: 'POST' }, parseRoom),
   };
 }
 
@@ -107,6 +110,8 @@ export function describeRoomError(code: string | null): string {
       return '방이 꽉 찼어요';
     case 'ROOM_NOT_WAITING':
       return '이미 시작한 방이에요';
+    case 'TOO_MANY_REQUESTS':
+      return '요청이 너무 많아요. 잠시 후 다시 시도해 주세요';
     case 'ALREADY_IN_OTHER_ROOM':
       return '다른 방에 들어가 있어요. 그 방에서 먼저 나와 주세요';
     case 'NOT_HOST':

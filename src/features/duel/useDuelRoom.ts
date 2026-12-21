@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { EMPTY_MATCH } from '@/game/duelMatch';
+
 import { sessionManager } from '@/features/session/SessionProvider';
 import { API_BASE_URL } from '@/net/apiBaseUrl';
 import type { SocketFactory, SocketLike } from '@/net/stomp';
@@ -14,7 +16,7 @@ const nativeSocketFactory: SocketFactory = (url, headers) => {
   return new NativeWebSocket(url, [], { headers });
 };
 
-const INITIAL: DuelRoomSnapshot = { status: 'connecting', room: null, closed: false, lastError: null, matchEvents: [] };
+const INITIAL: DuelRoomSnapshot = { status: 'connecting', room: null, closed: false, lastError: null, match: EMPTY_MATCH };
 
 /** 대기실 화면이 떠 있는 동안 실시간 연결을 유지한다 */
 export function useDuelRoom(code: string) {
