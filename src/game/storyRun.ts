@@ -16,8 +16,8 @@ export type StoryRunState = {
 
 /** 서버가 웨이브 하나를 이보다 빨리 깨면 의심으로 본다 (story.md) */
 export const MIN_WAVE_MS = 3_000;
-/** 웨이브가 시작되고 적이 나오기까지. 이 사이에 "웨이브 N" 안내를 보여준다 (MIN_WAVE_MS 이상이라 정상 플레이가 의심받지 않는다) */
-export const WAVE_INTRO_MS = MIN_WAVE_MS;
+/** 웨이브가 시작되고 적이 나오기까지. 이 사이에 "웨이브 N" 안내를 보여준다 (MIN_WAVE_MS보다 0.5초 길게: 시계 오차가 있어도 정상 플레이가 의심받지 않게) */
+export const WAVE_INTRO_MS = MIN_WAVE_MS + 500;
 /** 서버가 받는 한 판 최대 시간 (story.md). 넘으면 결과를 내지 않는다 */
 export const MAX_PLAY_MS = 2 * 60 * 60 * 1000;
 
@@ -33,6 +33,7 @@ export class StoryRun {
   private readonly waveDurations: number[] = [];
   private readonly shotIds = new Set<string>();
   private readonly hitShotIds = new Set<string>();
+  private readonly killShotIds = new Set<string>();
   private waveStartedAt: number;
   private endedAt: number | null = null;
 
@@ -85,7 +86,8 @@ export class StoryRun {
       this.hitShotIds.add(shotId);
       this.state = { ...this.state, hits: this.state.hits + 1 };
     }
-    if (!killed) return;
+    if (!killed || this.killShotIds.has(shotId)) return;
+    this.killShotIds.add(shotId);
     const remaining = this.state.remainingInWave - 1;
     this.state = { ...this.state, kills: this.state.kills + 1, remainingInWave: remaining };
     if (remaining > 0) return;

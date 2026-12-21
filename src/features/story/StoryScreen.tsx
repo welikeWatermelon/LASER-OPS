@@ -9,6 +9,7 @@ import { useSession } from '@/features/session/SessionProvider';
 import { isExpoGo } from '@/features/runtime';
 import { colors, common } from '@/features/ui/theme';
 import { enemyCount } from '@/game/storyStages';
+import { API_BASE_URL, isLocalServer } from '@/net/apiBaseUrl';
 import type { StoryBoard, StoryResultAnswer, StoryStageView } from '@/net/storyClient';
 
 import { simulateClear } from './simulateRun';
@@ -175,7 +176,7 @@ export function StoryScreen() {
             <Text style={styles.hint}>스테이지 전투 화면은 다음 작업에서 붙여요.</Text>
           )}
           {!stageDef && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 앱을 다시 열어 주세요</Text>}
-          {__DEV__ && stageDef && (
+          {__DEV__ && isLocalServer(API_BASE_URL) && stageDef && (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled: busy || !userId }}
