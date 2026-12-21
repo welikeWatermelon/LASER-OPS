@@ -1,7 +1,7 @@
 ---
 name: 기능 작업
 about: 기획안 명세서의 기능 ID 기준 작업
-title: "[FE/BE/INFRA][기능ID] "
+title: "[FE][기능ID] "
 labels: ""
 ---
 
