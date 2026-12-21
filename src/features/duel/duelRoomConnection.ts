@@ -1,3 +1,7 @@
+import { type DuelMatchView, EMPTY_MATCH, reduceMatch, toServerTime } from '@/game/duelMatch';
+import { ServerHitAuthority } from '@/game/hitAuthority';
+import { parseMatchMessage } from '@/net/matchMessages';
+import type { ShotInput } from '@/net/protocol';
 import { type LobbyRoom, parseRoom } from '@/net/roomClient';
 import { type SocketFactory, StompClient } from '@/net/stomp';
 
@@ -16,8 +20,8 @@ export type DuelRoomSnapshot = {
   closed: boolean;
   /** 서버가 나에게 보낸 마지막 오류 */
   lastError: { code: string; message: string } | null;
-  /** 경기 메시지 (경기 화면을 만들기 전까지 확인용) */
-  matchEvents: { type: string; raw: unknown }[];
+  /** 경기 화면 상태 (서버 메시지로만 바뀐다) */
+  match: DuelMatchView;
 };
 
 export type DuelRoomConnectionOptions = {
@@ -31,10 +35,10 @@ export type DuelRoomConnectionOptions = {
   heartbeatMs?: number;
   schedule?: (fn: () => void, ms: number) => unknown;
   cancel?: (handle: unknown) => void;
+  now?: () => number;
 };
 
 const MAX_BACKOFF_MS = 5000;
-const MAX_MATCH_EVENTS = 50;
 
 /** http(s)://host → ws(s)://host/ws */
 export function webSocketUrl(baseUrl: string): string {
@@ -66,13 +70,28 @@ export class DuelRoomConnection {
   private failuresBeforeConnect = 0;
   private attempt = 0;
   private retryHandle: unknown = null;
-  private snapshot: DuelRoomSnapshot = { status: 'connecting', room: null, closed: false, lastError: null, matchEvents: [] };
+  private snapshot: DuelRoomSnapshot = { status: 'connecting', room: null, closed: false, lastError: null, match: EMPTY_MATCH };
   private readonly schedule: (fn: () => void, ms: number) => unknown;
   private readonly cancel: (handle: unknown) => void;
+  private readonly now: () => number;
+
+  /**
+   * 1:1 판정 주체. 게임 코어는 이걸 connect()해서 서버가 확정한 명중만 받는다 (CLAUDE.md 원칙 1).
+   * 발사는 지금 경기의 /app/matches/{id}/fire로, 시각은 서버 시계로 바꿔 보낸다.
+   */
+  readonly hitAuthority: ServerHitAuthority;
 
   constructor(private readonly options: DuelRoomConnectionOptions) {
     this.schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
     this.cancel = options.cancel ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+    this.now = options.now ?? Date.now;
+    this.hitAuthority = new ServerHitAuthority(
+      (shot: ShotInput) => {
+        const matchId = this.snapshot.match.matchId;
+        return matchId !== null && (this.client?.send(`/app/matches/${matchId}/fire`, shot) ?? false);
+      },
+      (local) => toServerTime(this.snapshot.match, local),
+    );
   }
 
   get current() {
@@ -157,13 +176,19 @@ export class DuelRoomConnection {
       if (typeof errorCode === 'string') this.update({ ...this.snapshot, lastError: { code: errorCode, message: String(message ?? '') } });
     });
     client.subscribe('/user/queue/room', (body) => this.update(applyRoomMessage(this.snapshot, body, code)));
-    client.subscribe('/user/queue/match', (body) => {
-      const type = typeof body === 'object' && body !== null ? String((body as { type?: unknown }).type) : 'UNKNOWN';
-      const events = [...this.snapshot.matchEvents, { type, raw: body }].slice(-MAX_MATCH_EVENTS);
-      this.update({ ...this.snapshot, matchEvents: events });
-    });
+    client.subscribe('/user/queue/match', (body) => this.onMatchMessage(body));
     client.subscribe(`/app/rooms/${code}/state`, (body) => this.update(applyRoomMessage(this.snapshot, body, code)));
+    // 경기 중에 다시 연결하면 지금 경기 상태를 한 번 받아 화면을 맞춘다 (realtime.md 재접속)
+    const playingMatch = this.snapshot.room?.state === 'PLAYING' ? (this.snapshot.room.matchId ?? this.snapshot.match.matchId) : null;
+    if (playingMatch) client.subscribe(`/app/matches/${playingMatch}/state`, (body) => this.onMatchMessage(body));
     client.connect();
+  }
+
+  private onMatchMessage(body: unknown) {
+    const message = parseMatchMessage(body);
+    if (!message) return;
+    if (message.type === 'HIT') this.hitAuthority.receive(message);
+    this.update({ ...this.snapshot, match: reduceMatch(this.snapshot.match, message, this.now()) });
   }
 
   private retryLater() {

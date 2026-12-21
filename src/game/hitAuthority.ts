@@ -1,4 +1,4 @@
-import type { HitConfirmed, ShotInput } from '../net/protocol';
+import type { HitConfirmed, HitMessage, ShotInput } from '../net/protocol';
 import { isWithinHitCone } from './aim';
 import type { Target, WeaponStats } from './types';
 
@@ -38,6 +38,47 @@ export class LocalHitAuthority implements HitAuthority {
       remainingHp,
     };
     this.listeners.forEach((listener) => listener(hit));
+  }
+
+  onHit(listener: HitListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+}
+
+/**
+ * 1:1 판정 주체. 발사는 서버로 보내고(FIRE), 서버가 확정한 명중(HIT)만 HitConfirmed로 넘긴다.
+ * 게임 코어는 싱글과 똑같이 onHit만 본다. 상대를 맞힌 것은 targetId 'opponent', 내가 맞은 것은 'me'.
+ */
+export class ServerHitAuthority implements HitAuthority {
+  private readonly listeners = new Set<HitListener>();
+
+  /**
+   * @param send 발사를 서버로 보낸다 (연결이 없으면 false)
+   * @param toServerTime 앱 시각 → 서버 시각 (realtime.md 시계 맞추기)
+   */
+  constructor(
+    private readonly send: (shot: ShotInput) => boolean,
+    private readonly toServerTime: (local: number) => number,
+  ) {}
+
+  submit(shot: ShotInput): void {
+    // 1:1은 상대가 한 명이라 targetId를 보내지 않는다 (game-events.md)
+    const { targetId: _ignored, ...rest } = shot;
+    this.send({ ...rest, firedAt: this.toServerTime(shot.firedAt) });
+  }
+
+  /** 서버 HIT을 받았을 때 부른다 */
+  receive(hit: HitMessage): void {
+    const confirmed: HitConfirmed = {
+      shotId: hit.shotId,
+      targetId: hit.target === 'OPPONENT' ? 'opponent' : 'me',
+      damage: hit.damage,
+      remainingHp: hit.remainingHp,
+    };
+    this.listeners.forEach((listener) => listener(confirmed));
   }
 
   onHit(listener: HitListener): () => void {

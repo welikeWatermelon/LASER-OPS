@@ -14,6 +14,8 @@ import {
   ROUND_SECONDS_OPTIONS,
 } from '@/net/roomClient';
 
+import { DuelMatchHud } from './DuelMatchHud';
+import { DuelResultScreen } from './DuelResultScreen';
 import { lastRoom } from './lastRoom';
 import { roomApi } from './roomApi';
 import { useDuelRoom } from './useDuelRoom';
@@ -22,15 +24,17 @@ const STATUS_LABEL = { connecting: '연결 중', connected: '실시간 연결됨
 
 /**
  * 화면 17 1:1 대결방 (대기실). 내 카드와 상대 자리가 VS로 마주 보고, 방장은 규칙을 정하고, 둘 다 준비하면 시작된다.
- * 실제 경기 화면(AR·UWB)은 개발 빌드에서 붙인다. 여기서는 경기 메시지가 오는 것까지 보여준다.
+ * 같은 실시간 연결로 경기 화면(HUD)과 결과 화면(화면 18)까지 이어서 보여준다. AR 카메라는 개발 빌드에서 붙인다.
  */
 export function DuelLobbyScreen({ code }: { code: string }) {
   const insets = useSafeAreaInsets();
   const { config } = useGameConfig();
   const { snapshot, connection } = useDuelRoom(code);
-  const { room, status, closed, lastError, matchEvents } = snapshot;
+  const { room, status, closed, lastError, match } = snapshot;
   const [actionError, setActionError] = useState<string | null>(null);
   const [weapon, setWeapon] = useState<string>(config.weapons[0]?.code ?? 'BASIC');
+  /** 결과 화면을 닫은 경기 (복수전을 눌러 대기실로 돌아감) */
+  const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
 
   const me = room?.players.find((p) => p.isMe) ?? null;
   const opponent = room?.players.find((p) => !p.isMe) ?? null;
@@ -60,6 +64,23 @@ export function DuelLobbyScreen({ code }: { code: string }) {
   useEffect(() => {
     if (closed) connection?.stop();
   }, [closed, connection]);
+
+  // 결과 화면: 경기가 끝났고 아직 복수전으로 넘어가지 않았다
+  if (match.result && match.matchId !== dismissedMatch) {
+    return (
+      <DuelResultScreen
+        code={code}
+        match={match}
+        room={room}
+        onRematched={() => setDismissedMatch(match.matchId)}
+        onExit={() => void exit(true)}
+      />
+    );
+  }
+  // 경기 화면
+  if (room?.state === 'PLAYING' && match.info && !match.result && connection) {
+    return <DuelMatchHud match={match} connection={connection} onForfeit={leave} />;
+  }
 
   const share = () => {
     const link = room?.joinUrl ? `\n${room.joinUrl}` : '';
@@ -113,12 +134,7 @@ export function DuelLobbyScreen({ code }: { code: string }) {
 
       {room?.state === 'PLAYING' && (
         <View style={styles.notice}>
-          <Text style={styles.noticeText}>경기가 시작됐어요! 경기 화면(AR)은 개발 빌드에서 열려요.</Text>
-          {matchEvents.slice(-5).map((event, index) => (
-            <Text key={`${event.type}-${index}`} style={styles.event}>
-              {event.type}
-            </Text>
-          ))}
+          <Text style={styles.noticeText}>경기를 불러오는 중이에요…</Text>
         </View>
       )}
       {room?.state === 'FINISHED' && (
@@ -297,7 +313,6 @@ const styles = StyleSheet.create({
   notice: { padding: 14, borderRadius: 8, backgroundColor: colors.panelHighlight, gap: 4 },
   noticeText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   noticeButton: { marginTop: 8 },
-  event: { color: colors.subtext, fontSize: 12 },
   versus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   vs: { color: colors.accent, fontSize: 20, fontWeight: '900' },
   card: { flex: 1, minHeight: 110, padding: 12, borderRadius: 8, backgroundColor: colors.panel, gap: 4, borderWidth: 1, borderColor: colors.panel },

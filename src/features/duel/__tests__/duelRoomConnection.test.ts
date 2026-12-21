@@ -1,5 +1,7 @@
 import type { SocketLike } from '@/net/stomp';
 
+import { EMPTY_MATCH } from '@/game/duelMatch';
+
 import { applyRoomMessage, DuelRoomConnection, type DuelRoomSnapshot, webSocketUrl } from '../duelRoomConnection';
 
 const room = (version: number, extra: Record<string, unknown> = {}) => ({
@@ -15,7 +17,7 @@ const room = (version: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const empty: DuelRoomSnapshot = { status: 'connected', room: null, closed: false, lastError: null, matchEvents: [] };
+const empty: DuelRoomSnapshot = { status: 'connected', room: null, closed: false, lastError: null, match: EMPTY_MATCH };
 
 describe('applyRoomMessage', () => {
   it('version이 작은 상태는 버리고, 같거나 크면 바꾼다', () => {
@@ -202,6 +204,64 @@ describe('DuelRoomConnection', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(invalidated.length).toBeGreaterThan(0);
+    conn.stop();
+  });
+
+  it('경기 메시지로 화면 상태를 바꾸고, 발사는 서버 시계로 지금 경기에 보낸다. HIT은 판정 주체로 넘긴다', async () => {
+    let now = 1_000;
+    const sockets: FakeSocket[] = [];
+    const conn = new DuelRoomConnection({
+      code: '4821',
+      baseUrl: 'http://s',
+      getAccessToken: async () => 't',
+      socketFactory: (_u, h) => {
+        const s = new FakeSocket(h);
+        sockets.push(s);
+        return s;
+      },
+      onChange: () => undefined,
+      schedule: () => 0,
+      cancel: () => undefined,
+      now: () => now,
+    });
+    conn.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    sockets[0].connectFully();
+    const start = {
+      type: 'MATCH_START', matchId: 'm1', code: '4821', bestOf: 3, roundSeconds: 90, playerHp: 100, wager: '', evenFooting: false,
+      me: { nickname: '나', weaponCode: 'BASIC' }, opponent: { nickname: '상대', weaponCode: 'BASIC' },
+      weapon: { damage: 40, rpm: 300, magazineSize: 30, reloadMs: 1500 },
+    };
+    sockets[0].deliver(2, start);
+    sockets[0].deliver(2, { type: 'ROUND_START', matchId: 'm1', round: 1, serverTime: 6_000, startsAt: 9_000, endsAt: 99_000, hp: { me: 100, opponent: 100 }, score: { me: 0, opponent: 0 } });
+    expect(conn.current.match.round).toBe(1);
+    expect(conn.current.match.clockOffsetMs).toBe(5_000);
+
+    now = 5_000;
+    conn.hitAuthority.submit({ shotId: 's1', firedAt: 4_500, weaponCode: 'BASIC', measurement: { angleDeg: 1, distanceM: 3, personDetected: true } });
+    const fire = sockets[0].sent.at(-1)!;
+    expect(fire).toContain('destination:/app/matches/m1/fire');
+    expect(fire).toContain('"firedAt":9500');
+
+    const hits: string[] = [];
+    conn.hitAuthority.onHit((h) => hits.push(`${h.targetId}:${h.remainingHp}`));
+    sockets[0].deliver(2, { type: 'HIT', matchId: 'm1', round: 1, shotId: 's1', target: 'OPPONENT', damage: 40, remainingHp: 60 });
+    expect(hits).toEqual(['opponent:60']);
+    expect(conn.current.match.hp.opponent).toBe(60);
+    conn.stop();
+  });
+
+  it('경기 중에 다시 연결하면 지금 경기 상태도 구독한다', async () => {
+    const { conn, sockets, timers } = await setup();
+    sockets[0].connectFully();
+    sockets[0].deliver(1, { type: 'ROOM_STATE', code: '4821', room: room(7, { state: 'PLAYING', matchId: 'm-9' }) });
+    sockets[0].dropFromServer();
+    timers.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    sockets[1].connectFully();
+    expect(destinations(sockets[1]).at(-1)).toBe('/app/matches/m-9/state');
     conn.stop();
   });
 });
