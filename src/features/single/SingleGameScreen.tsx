@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BattleScene, BattleSceneContext } from '@/ar/BattleScene';
 import { readCameraPose } from '@/ar/cameraPose';
 import { useGameConfig } from '@/features/config/GameConfigProvider';
+import { describeSession, useSession } from '@/features/session/SessionProvider';
 import { aimAtTargets } from '@/game/aim';
 import type { GameState } from '@/game/gameCore';
 import type { ResolvedGameConfig } from '@/store/gameConfigStore';
@@ -18,6 +19,7 @@ const INITIAL_SCENE = { scene: BattleScene };
 export function SingleGameScreen() {
   const insets = useSafeAreaInsets();
   const gameConfig = useGameConfig();
+  const session = useSession();
   const [core] = useState(() => createSingleGame(gameConfig.config));
   const state = useSyncExternalStore(core.subscribe, core.getState);
   const [floorFound, setFloorFound] = useState(false);
@@ -58,7 +60,7 @@ export function SingleGameScreen() {
             <View style={styles.crosshair} />
           </View>
           <Text style={[styles.debug, { top: insets.top + 12, left: insets.left + 12 }]}>
-            {debugText(state, gameConfig)}
+            {debugText(state, gameConfig, describeSession(session.state))}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -84,8 +86,12 @@ export function SingleGameScreen() {
 
 const SOURCE_LABEL = { server: '서버', cache: '저장본', default: '기본값' } as const;
 
-function debugText({ ammo, weapon, lastShot }: GameState, { config, source }: ResolvedGameConfig): string {
-  const lines = [`설정 v${config.version} · ${SOURCE_LABEL[source]}`, `탄창 ${ammo}/${weapon.magazineSize}`];
+function debugText(
+  { ammo, weapon, lastShot }: GameState,
+  { config, source }: ResolvedGameConfig,
+  account: string,
+): string {
+  const lines = [account, `설정 v${config.version} · ${SOURCE_LABEL[source]}`, `탄창 ${ammo}/${weapon.magazineSize}`];
   if (lastShot) {
     const measurement = lastShot.aim?.measurement;
     lines.push(

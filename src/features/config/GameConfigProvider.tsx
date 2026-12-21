@@ -3,11 +3,9 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from '
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { DEFAULT_GAME_CONFIG } from '@/config/defaultGameConfig';
+import { API_BASE_URL } from '@/net/apiBaseUrl';
 import { fetchGameConfig } from '@/net/configClient';
 import { type ResolvedGameConfig, resolveGameConfig } from '@/store/gameConfigStore';
-
-/** 예: http://192.168.0.10:8080 (PC의 LAN IP). 비어 있으면 서버 없이 저장본·기본값을 쓴다 */
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.trim() || null;
 
 const GameConfigContext = createContext<ResolvedGameConfig | null>(null);
 
@@ -17,10 +15,11 @@ export function GameConfigProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const baseUrl = API_BASE_URL;
     resolveGameConfig({
       storage: AsyncStorage,
       defaults: DEFAULT_GAME_CONFIG,
-      fetchRemote: API_BASE_URL ? (etag) => fetchGameConfig(API_BASE_URL, { etag }) : null,
+      fetchRemote: baseUrl ? (etag) => fetchGameConfig(baseUrl, { etag }) : null,
     })
       .catch((error: unknown) => ({
         config: DEFAULT_GAME_CONFIG,

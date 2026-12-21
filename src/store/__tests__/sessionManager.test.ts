@@ -1,0 +1,196 @@
+import type { ApiResult, AuthApi, AuthResponse, UserInfo } from '../../net/authClient';
+import { REFRESH_TOKEN_KEY, type SecureStorage, SessionManager } from '../sessionManager';
+
+const NOW = Date.parse('2027-01-01T00:00:00Z');
+const user: UserInfo = { id: 'u-1', nickname: '게스트12345678', isGuest: true, createdAt: '2027-01-01T00:00:00Z' };
+
+let issued = 0;
+function authResponse(accessMinutes = 60): AuthResponse {
+  issued += 1;
+  return {
+    user,
+    tokens: {
+      accessToken: `access-${issued}`,
+      accessTokenExpiresAt: new Date(NOW + accessMinutes * 60_000).toISOString(),
+      refreshToken: `refresh-${issued}`,
+      refreshTokenExpiresAt: '2027-03-02T00:00:00Z',
+    },
+  };
+}
+
+const ok = <T>(value: T): ApiResult<T> => ({ kind: 'ok', value });
+const rejected = (status = 401): ApiResult<never> => ({ kind: 'rejected', status, code: 'INVALID_REFRESH_TOKEN' });
+const unreachable: ApiResult<never> = { kind: 'unreachable', reason: 'Network request failed' };
+
+function memoryStorage(saved?: string): SecureStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  if (saved) data.set(REFRESH_TOKEN_KEY, saved);
+  return {
+    data,
+    getItemAsync: async (key) => data.get(key) ?? null,
+    setItemAsync: async (key, value) => {
+      data.set(key, value);
+    },
+    deleteItemAsync: async (key) => {
+      data.delete(key);
+    },
+  };
+}
+
+function fakeApi(overrides: Partial<Record<keyof AuthApi, jest.Mock>> = {}) {
+  return {
+    startGuest: overrides.startGuest ?? jest.fn(async () => ok(authResponse())),
+    refresh: overrides.refresh ?? jest.fn(async () => ok(authResponse())),
+    me: overrides.me ?? jest.fn(async () => ok(user)),
+  };
+}
+
+beforeEach(() => {
+  issued = 0;
+});
+
+describe('게스트 세션 (docs/contracts/auth.md)', () => {
+  test('저장된 토큰이 없으면 게스트를 시작하고 refresh token을 보안 저장소에 둔다', async () => {
+    const api = fakeApi();
+    const storage = memoryStorage();
+    const state = await new SessionManager(api, storage, () => NOW).start();
+
+    expect(state).toEqual({ status: 'signed-in', user });
+    expect(api.startGuest).toHaveBeenCalledTimes(1);
+    expect(api.refresh).not.toHaveBeenCalled();
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).toBe('refresh-1');
+  });
+
+  test('저장된 토큰이 있으면 게스트를 새로 만들지 않고 refresh, 새 토큰으로 바꿔 저장', async () => {
+    const api = fakeApi();
+    const storage = memoryStorage('saved-token');
+    await new SessionManager(api, storage, () => NOW).start();
+
+    expect(api.refresh).toHaveBeenCalledWith('saved-token');
+    expect(api.startGuest).not.toHaveBeenCalled();
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).toBe('refresh-1');
+  });
+
+  test('서버가 refresh를 401로 거절하면 토큰을 지우고 게스트를 새로 시작한다', async () => {
+    const api = fakeApi({ refresh: jest.fn(async () => rejected(401)) });
+    const storage = memoryStorage('stolen-or-expired');
+    const state = await new SessionManager(api, storage, () => NOW).start();
+
+    expect(state.status).toBe('signed-in');
+    expect(api.startGuest).toHaveBeenCalledTimes(1);
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).toBe('refresh-1');
+  });
+
+  test('401이 아닌 4xx(요청 제한 등)로는 계정을 버리지 않는다', async () => {
+    const api = fakeApi({ refresh: jest.fn(async () => rejected(429)) });
+    const storage = memoryStorage('saved-token');
+    const state = await new SessionManager(api, storage, () => NOW).start();
+
+    expect(state).toEqual({ status: 'offline', reason: 'HTTP 429', hasSavedAccount: true });
+    expect(api.startGuest).not.toHaveBeenCalled();
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).toBe('saved-token');
+  });
+
+  test('오프라인이면 저장된 토큰을 지우지 않고, 게스트도 새로 만들지 않는다', async () => {
+    const api = fakeApi({ refresh: jest.fn(async () => unreachable) });
+    const storage = memoryStorage('saved-token');
+    const state = await new SessionManager(api, storage, () => NOW).start();
+
+    expect(state).toEqual({ status: 'offline', reason: 'Network request failed', hasSavedAccount: true });
+    expect(api.startGuest).not.toHaveBeenCalled();
+    expect(storage.data.get(REFRESH_TOKEN_KEY)).toBe('saved-token');
+  });
+
+  test('처음부터 오프라인이면 계정 없이 offline', async () => {
+    const api = fakeApi({ startGuest: jest.fn(async () => unreachable) });
+    const state = await new SessionManager(api, memoryStorage(), () => NOW).start();
+    expect(state).toEqual({ status: 'offline', reason: 'Network request failed', hasSavedAccount: false });
+  });
+
+  test('서버 주소가 없으면 no-server', async () => {
+    expect(await new SessionManager(null, memoryStorage(), () => NOW).start()).toEqual({ status: 'no-server' });
+  });
+
+  test('access token이 유효하면 서버에 다시 묻지 않는다', async () => {
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage(), () => NOW);
+    await manager.start();
+
+    expect(await manager.getAccessToken()).toBe('access-1');
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  test('access token 만료 30초 전부터는 refresh로 새로 받는다', async () => {
+    let now = NOW;
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage(), () => now);
+    await manager.start(); // access-1, 60분짜리
+
+    now = NOW + 59 * 60_000 + 31_000;
+    expect(await manager.getAccessToken()).toBe('access-2');
+    expect(api.refresh).toHaveBeenCalledWith('refresh-1');
+  });
+
+  test('여러 곳에서 동시에 토큰을 달라고 해도 refresh는 한 번만 (회전 토큰을 두 번 쓰지 않게)', async () => {
+    let release: () => void = () => {};
+    const api = fakeApi({
+      refresh: jest.fn(
+        () =>
+          new Promise<ApiResult<AuthResponse>>((resolve) => {
+            release = () => resolve(ok(authResponse()));
+          }),
+      ),
+    });
+    const manager = new SessionManager(api, memoryStorage('saved-token'), () => NOW);
+
+    const calls = [manager.getAccessToken(), manager.getAccessToken(), manager.start()];
+    // 저장소를 읽은 뒤에야 refresh가 불리므로, 불릴 때까지 기다렸다가 응답을 보낸다
+    while (api.refresh.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const [a, b] = await Promise.all(calls);
+
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+    expect(a).toBe('access-1');
+    expect(b).toBe('access-1');
+  });
+
+  test('API가 401을 주면 토큰을 새로 받아 한 번만 다시 부른다', async () => {
+    const api = fakeApi();
+    const manager = new SessionManager(api, memoryStorage(), () => NOW);
+    await manager.start();
+
+    const seen: string[] = [];
+    const result = await manager.withAccessToken(async (token) => {
+      seen.push(token);
+      return token === 'access-1' ? { unauthorized: true, value: null } : { unauthorized: false, value: 'data' };
+    });
+
+    expect(result).toBe('data');
+    expect(seen).toEqual(['access-1', 'access-2']);
+  });
+
+  test('다시 불러도 401이면 더 반복하지 않고 null', async () => {
+    const manager = new SessionManager(fakeApi(), memoryStorage(), () => NOW);
+    await manager.start();
+    const call = jest.fn(async () => ({ unauthorized: true, value: 'never' }));
+
+    expect(await manager.withAccessToken(call)).toBeNull();
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  test('보안 저장소가 실패해도 이번 실행은 로그인 상태로 이어간다', async () => {
+    const storage: SecureStorage = {
+      getItemAsync: async () => {
+        throw new Error('keychain locked');
+      },
+      setItemAsync: async () => {
+        throw new Error('keychain locked');
+      },
+      deleteItemAsync: async () => {},
+    };
+    const manager = new SessionManager(fakeApi(), storage, () => NOW);
+
+    expect((await manager.start()).status).toBe('signed-in');
+    expect(await manager.getAccessToken()).toBe('access-1');
+  });
+});
