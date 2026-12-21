@@ -7,7 +7,8 @@
 
 - React Native (Expo) + ViroReact, TypeScript, Expo Router
 - iOS 먼저 (iPhone 11 이상). 빌드는 EAS 클라우드, Mac 없음
-- Expo Go는 쓰지 않는다 (ViroReact 네이티브 모듈 때문). EAS development build만 쓴다
+- Apple Developer Program 가입 전까지(영준님 결정, 2026-12-21) iPhone 확인은 Expo Go로 한다. 전투는 Expo Go에 들어 있는 모듈(expo-camera, expo-sensors)만 쓰는 카메라+자이로 방식(`src/features/battle`)
+- ViroReact(진짜 AR)는 Expo Go에 없어서 EAS development build에서만 돈다. ViroReact를 import하는 코드는 `isExpoGo`로 갈라 `require`로 불러온다 (`src/app/ar-test.tsx` 참고)
 
 ## 원칙
 

@@ -17,7 +17,7 @@ export type BattleRun = {
 
 /**
  * 적 행동 값. **기획 확정 전 임시 값**이다 (스펙 SGL-01: 적은 항상 플레이어 주변 2~5m).
- * 적 AI가 정해지면 게임 설정(enemies)으로 옮긴다
+ * 적 AI가 정해지면 게임 설정(enemies)으로 옮긴다 (CLAUDE.md 원칙 3, 앱 이슈 #33)
  */
 export const ENEMY_BEHAVIOR = {
   spawnDistanceM: [4.2, 5],
@@ -155,7 +155,9 @@ export class BattleDirector {
     const specs = this.options.waveSpec().flatMap((s) => Array.from({ length: s.count }, () => s.code));
     const n = specs.length;
     specs.forEach((code, i) => {
-      const stats = this.options.enemyStats.find((e) => e.code === code) ?? this.options.enemyStats[0];
+      const stats = this.options.enemyStats.find((e) => e.code === code);
+      // 설정 검증을 거친 스테이지라 생기면 안 된다. 다른 적으로 바꾸면 HP가 달라 서버 검증과 어긋나서 바로 알린다
+      if (!stats) throw new Error(`게임 설정에 없는 적 코드: ${code}`);
       // 좌우로 고르게 펼치고 조금씩 흔든다
       const slot = n === 1 ? 0.5 : i / (n - 1);
       const headingDeg = -spreadDeg + slot * 2 * spreadDeg + (random() - 0.5) * (spreadDeg / Math.max(1, n));

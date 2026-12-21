@@ -184,7 +184,7 @@ export function StoryScreen() {
             웨이브 {stageView.waveCount}개 · 적 {stageView.enemyCount}마리
             {stageDef ? ` · 별: 클리어, HP ${Math.round(stageDef.stars.minHpRatio * 100)}% 이상, 명중률 ${Math.round(stageDef.stars.minAccuracy * 100)}% 이상` : ''}
           </Text>
-          {stageDef && (
+          {stageDef && !configMismatch && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${stageView.code} 출격`}

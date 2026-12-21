@@ -4,16 +4,17 @@ import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AccessibilityInfo, Alert, Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useGameConfig } from '@/features/config/GameConfigProvider';
 import { rankingQueue } from '@/features/ranking/rankingServices';
 import { useSession } from '@/features/session/SessionProvider';
 import { storyQueue } from '@/features/story/storyServices';
-import { Brackets, RecBadge, Scanlines } from '@/features/ui/Hud';
+import { Brackets, RecBadge } from '@/features/ui/Hud';
 import { colors, common, fonts } from '@/features/ui/theme';
+import { isWithinHitCone } from '@/game/aim';
 import { BattleDirector, type BattleEnemy, ENEMY_BEHAVIOR } from '@/game/battleDirector';
 import type { GameConfig } from '@/game/gameConfig';
 import { GameCore } from '@/game/gameCore';
@@ -30,8 +31,10 @@ import { BattleResult, type BattleSummary } from './BattleResult';
 import { type SubmitOutcome, submitThroughQueue } from './submitResult';
 import { useLook } from './useLook';
 
-/** 화면 가로 시야각. 가로 모드에서 뒷면 기본 카메라 미리보기를 꽉 채웠을 때 대략 값 */
+/** 화면 가로 시야각. 가로 모드에서 뒷면 기본 카메라 미리보기를 꽉 채웠을 때 대략 값 (명중 판정과는 무관, 그리기만) */
 const HFOV_DEG = 60;
+/** 화면 갱신 간격. 시간·발사는 매 프레임 처리하고 다시 그리기만 30Hz로 줄인다 */
+const RENDER_INTERVAL_MS = 33;
 
 export type BattleMode = { kind: 'story'; stageCode: string } | { kind: 'ranking' };
 
@@ -66,7 +69,7 @@ export function CameraBattleScreen({ mode: initialMode }: { mode: BattleMode }) 
         actions={[
           permission.canAskAgain
             ? { label: '카메라 허용', onPress: () => void requestPermission(), primary: true }
-            : { label: '설정에서 허용해 주세요', onPress: () => void requestPermission(), primary: true },
+            : { label: '설정에서 허용하기', onPress: () => void Linking.openSettings(), primary: true },
           { label: '카메라 없이 해보기', onPress: () => setWithoutCamera(true) },
         ]}
       />
@@ -226,7 +229,6 @@ function BattleSession({
             </Pressable>
           </View>
         </View>
-        <Scanlines />
         <View style={[styles.topRight, { top: insets.top + 12, right: insets.right + 16 }]}>
           <RecBadge label="STANDBY" />
         </View>
@@ -269,7 +271,8 @@ function BattleHud({
   const hitMarkerUntil = useRef(0);
   const ended = useRef(false);
   const coreState = useSyncExternalStore(core.subscribe, core.getState);
-  const announcedWave = useRef(0);
+  const announcedWave = useRef(-1);
+  const lastRenderAt = useRef(0);
 
   // 매 프레임: 시간 흐르기 → 누르고 있으면 발사 → 화면 다시 그리기
   useEffect(() => {
@@ -296,7 +299,10 @@ function BattleHud({
           setTimeout(() => onEnd(game), 700);
         }
       }
-      setFrame((n) => (n + 1) % 1_000_000);
+      if (now - lastRenderAt.current >= RENDER_INTERVAL_MS) {
+        lastRenderAt.current = now;
+        setFrame((n) => (n + 1) % 1_000_000);
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -308,19 +314,24 @@ function BattleHud({
   const current = run.current;
   const waveIntro = now < run.waveReadyAt();
   const totalWaves = run instanceof StoryRun ? stage!.waves.length : null;
+  // 스토리 웨이브는 0부터 센다 (StoryRun), 랭킹은 1부터
+  const waveNo = run instanceof StoryRun ? current.wave + 1 : current.wave;
   const aim = director.aim(f);
-  const locked = aim?.targetId !== undefined;
+  // aimAtTargets는 빗나가도 가장 가까운 각도의 적 id를 담으므로, 조준 표시는 명중 범위 안일 때만
+  const lockedEnemy = aim?.targetId ? director.visibleEnemies.find((e) => e.id === aim.targetId) : undefined;
+  const locked = !!lockedEnemy && !!aim && isWithinHitCone(aim.measurement.angleDeg, aim.measurement.distanceM, lockedEnemy.radius);
   const reloading = coreState.reloadingUntil !== null && now < coreState.reloadingUntil;
+  const canReload = !reloading && coreState.ammo < coreState.weapon.magazineSize;
   const reloadProgress = reloading ? 1 - (coreState.reloadingUntil! - now) / coreState.weapon.reloadMs : 1;
   const elapsed = Math.floor((now - game.startedAt) / 1000);
   const accuracy = 'hits' in current && current.shots > 0 ? Math.round((current.hits / current.shots) * 100) : null;
 
   useEffect(() => {
-    if (!waveIntro && announcedWave.current !== current.wave && current.status === 'PLAYING') {
-      announcedWave.current = current.wave;
-      AccessibilityInfo.announceForAccessibility(`웨이브 ${current.wave} 시작`);
+    if (!waveIntro && announcedWave.current !== waveNo && current.status === 'PLAYING') {
+      announcedWave.current = waveNo;
+      AccessibilityInfo.announceForAccessibility(`웨이브 ${waveNo} 시작`);
     }
-  }, [waveIntro, current.wave, current.status]);
+  }, [waveIntro, waveNo, current.status]);
 
   const quit = () => {
     Alert.alert('그만둘까요?', run instanceof StoryRun ? '이번 판은 실패로 기록돼요.' : '여기까지 버틴 기록이 저장돼요.', [
@@ -341,7 +352,7 @@ function BattleHud({
           forward={f}
           width={width}
           height={height}
-          targeted={aim?.targetId === enemy.id}
+          targeted={locked && lockedEnemy?.id === enemy.id}
           now={now}
         />
       ))}
@@ -360,7 +371,7 @@ function BattleHud({
       {waveIntro && current.status === 'PLAYING' && (
         <View pointerEvents="none" style={[styles.waveBanner, { top: height * 0.22 }]}>
           <Text style={styles.waveTitle}>
-            WAVE {current.wave}
+            WAVE {waveNo}
             {totalWaves ? ` / ${totalWaves}` : ''}
           </Text>
           <Text style={styles.waveSub}>
@@ -373,7 +384,7 @@ function BattleHud({
       <View style={[styles.topLeft, { top: insets.top + 10, left: insets.left + 16 }]} pointerEvents="none">
         <Text style={styles.hudCode}>{stage ? `STORY ${stage.code}` : 'RANKING'}</Text>
         <Text style={styles.hudText}>
-          {`WAVE ${current.wave}${totalWaves ? `/${totalWaves}` : ''} · 남은 적 ${current.remainingInWave} · 처치 ${current.kills}`}
+          {`WAVE ${waveNo}${totalWaves ? `/${totalWaves}` : ''} · 남은 적 ${current.remainingInWave} · 처치 ${current.kills}`}
         </Text>
         {accuracy !== null && <Text style={styles.hudSub}>{`명중률 ${accuracy}%`}</Text>}
       </View>
@@ -406,9 +417,10 @@ function BattleHud({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="장전"
-          disabled={reloading}
+          accessibilityState={{ disabled: !canReload }}
+          disabled={!canReload}
           onPress={() => core.reload(Date.now())}
-          style={({ pressed }) => [styles.reload, pressed && common.buttonPressed, reloading && common.buttonDisabled]}
+          style={({ pressed }) => [styles.reload, pressed && common.buttonPressed, !canReload && common.buttonDisabled]}
         >
           <Text style={styles.reloadLabel}>R 장전</Text>
         </Pressable>
@@ -429,8 +441,6 @@ function BattleHud({
       >
         <Text style={styles.fireLabel}>FIRE</Text>
       </Pressable>
-
-      <Scanlines />
     </View>
   );
 }
@@ -493,7 +503,7 @@ function EnemyMarker({
 }
 
 /** 카메라 화면을 야간 투시경처럼: 초록 막 + 가장자리 어둡게 */
-function NightVisionFilter({ dark }: { dark: boolean }) {
+const NightVisionFilter = memo(function NightVisionFilter({ dark }: { dark: boolean }) {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? colors.background : 'rgba(18, 255, 90, 0.2)' }]} />
@@ -504,7 +514,7 @@ function NightVisionFilter({ dark }: { dark: boolean }) {
       <LinearGradient colors={['transparent', 'rgba(0,8,2,0.8)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.vignetteSide, { right: 0 }]} />
     </View>
   );
-}
+});
 
 /** 카메라 없이 할 때 바닥 느낌의 격자 */
 function GridFloor() {

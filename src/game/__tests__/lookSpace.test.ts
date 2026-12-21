@@ -63,6 +63,12 @@ describe('화면 투영', () => {
     expect(Math.cos(p.edgeAngle)).toBeGreaterThan(0); // 오른쪽
   });
 
+  test('바로 뒤의 적은 위·아래가 아니라 옆을 가리킨다', () => {
+    const p = project([0, -3, 0.5], north, W, H);
+    expect(p.onScreen).toBe(false);
+    expect(Math.abs(Math.sin(p.edgeAngle))).toBeLessThan(1e-6);
+  });
+
   test('가까울수록 1m가 크게 보인다', () => {
     expect(project([0, 2, 0], north, W, H).pxPerMeter).toBeGreaterThan(project([0, 5, 0], north, W, H).pxPerMeter);
   });

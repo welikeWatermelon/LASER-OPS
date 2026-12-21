@@ -66,16 +66,18 @@ export class GameCore {
     this.update({ targets: [...this.state.targets, target] });
   }
 
+  /** 상태를 바꾸지 않는다 (렌더 중에 불러도 안전). 장전이 끝난 시각이 지났으면 찬 탄창으로 본다 */
   canFire(now: number): boolean {
-    this.settleReload(now);
     const { ammo, lastFiredAt, weapon, reloadingUntil } = this.state;
-    if (reloadingUntil !== null || ammo <= 0) return false;
+    const reloaded = reloadingUntil !== null && now >= reloadingUntil;
+    if ((reloadingUntil !== null && !reloaded) || (!reloaded && ammo <= 0)) return false;
     return lastFiredAt === null || now - lastFiredAt >= 60_000 / weapon.rpm;
   }
 
   /** 발사했으면 true. 연사 속도 초과나 탄창 0이면 아무 일도 하지 않고 false */
   fire(aim: Aim | null, now: number): boolean {
     if (!this.canFire(now)) return false;
+    this.settleReload(now);
 
     const shotId = this.createShotId();
     const ammo = this.state.ammo - 1;

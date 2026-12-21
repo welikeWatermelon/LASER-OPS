@@ -63,7 +63,8 @@ export function project(point: Vec3, forward: Vec3, width: number, height: numbe
   const y = dot(point, up);
   const depth = dot(point, f);
   const focal = width / 2 / Math.tan((hfovDeg * DEG) / 2);
-  const edgeAngle = Math.atan2(-y, x);
+  // 뒤쪽이면 화살표는 좌우로만 (바로 뒤를 위·아래로 가리키면 몸을 어느 쪽으로 돌릴지 모른다)
+  const edgeAngle = x >= 0 ? 0 : Math.PI;
   if (depth <= 0.05) {
     return { x: NaN, y: NaN, depth, onScreen: false, edgeAngle, pxPerMeter: 0 };
   }
