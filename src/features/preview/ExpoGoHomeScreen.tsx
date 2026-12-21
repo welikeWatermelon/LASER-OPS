@@ -29,7 +29,7 @@ export function ExpoGoHomeScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 24, paddingLeft: insets.left + 24, paddingRight: insets.right + 24 }]}>
       <Text style={styles.title}>LASER OPS</Text>
-      <Text style={styles.notice}>Expo Go 미리보기예요. AR 전투 화면은 개발 빌드(또는 Android 에뮬레이터)에서 열려요. 랭킹·1:1 대기실은 여기서 볼 수 있어요.</Text>
+      <Text style={styles.notice}>Expo Go 미리보기예요. AR 전투 화면은 개발 빌드(또는 Android 에뮬레이터)에서 열려요. 스토리 진행도·랭킹·1:1 대기실은 여기서 볼 수 있어요.</Text>
 
       <View style={styles.table}>
         {rows.map(([label, value]) => (
@@ -49,6 +49,13 @@ export function ExpoGoHomeScreen() {
       </Pressable>
 
       <View style={styles.menu}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/story')}
+          style={({ pressed }) => [styles.menuButton, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.buttonLabel}>스토리</Text>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/ranking')}
@@ -79,6 +86,6 @@ const styles = StyleSheet.create({
   button: { alignSelf: 'flex-start', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 8, backgroundColor: '#ff3b3b' },
   buttonPressed: { opacity: 0.7 },
   buttonLabel: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  menu: { flexDirection: 'row', gap: 12, marginTop: 8 },
+  menu: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 },
   menuButton: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 8, backgroundColor: '#1f2a36' },
 });

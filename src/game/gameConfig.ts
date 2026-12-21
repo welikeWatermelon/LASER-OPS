@@ -1,3 +1,4 @@
+import { parseStages, type StageDef } from './storyStages';
 import type { EnemyStats, WeaponStats } from './types';
 
 /**
@@ -8,8 +9,8 @@ export type GameConfig = {
   version: number;
   weapons: WeaponStats[];
   enemies: EnemyStats[];
-  /** 스토리 스테이지 정의. SGL-02에서 모양을 정한다 */
-  stages: unknown[];
+  /** 스토리 스테이지 정의, (chapter, order) 순서 (game-config.md "스테이지") */
+  stages: StageDef[];
 };
 
 type UnknownRecord = Record<string, unknown>;
@@ -67,12 +68,13 @@ export const MIN_SERVER_CONFIG_VERSION = 1;
  */
 export function parseGameConfig(raw: unknown, minVersion = 0): GameConfig | null {
   if (!isRecord(raw)) return null;
-  const { version, stages } = raw;
+  const { version } = raw;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < minVersion) return null;
-  if (!Array.isArray(stages)) return null;
   const weapons = parseList(raw.weapons, parseWeapon);
   const enemies = parseList(raw.enemies, parseEnemy);
   if (!weapons || !enemies) return null;
   if (!hasUniqueCodes(weapons) || !hasUniqueCodes(enemies)) return null;
+  const stages = parseStages(raw.stages, new Set(enemies.map((e) => e.code)));
+  if (!stages) return null;
   return { version, weapons, enemies, stages };
 }
