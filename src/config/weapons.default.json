@@ -1,0 +1,9 @@
+[
+  {
+    "code": "BASIC",
+    "name": "기본",
+    "damage": 100,
+    "rpm": 300,
+    "magazineSize": 30
+  }
+]
