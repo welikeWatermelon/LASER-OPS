@@ -237,4 +237,26 @@ describe('게스트 세션 (docs/contracts/auth.md)', () => {
     expect(state.status).toBe('signed-in');
     expect(api.startGuest).toHaveBeenCalledTimes(1);
   });
+
+  test('탈퇴 뒤 계정을 잊으면 저장한 토큰을 지우고 다음 시작은 새 게스트', async () => {
+    const api = fakeApi();
+    const storage = memoryStorage('refresh-old');
+    const manager = new SessionManager(api, storage, () => NOW);
+    await manager.start();
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+    await manager.forgetAccount();
+    expect(storage.data.has(REFRESH_TOKEN_KEY)).toBe(false);
+    expect(manager.currentUser).toBeNull();
+    await manager.start();
+    expect(api.startGuest).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('닉네임을 바꾸면 계정 정보만 바뀐다', async () => {
+    const manager = new SessionManager(fakeApi(), memoryStorage(), () => NOW);
+    await manager.start();
+    const renamed = { ...user, nickname: '레이저' };
+    expect(manager.updateUser(renamed)).toEqual({ status: 'signed-in', user: renamed });
+    expect(manager.currentUser?.nickname).toBe('레이저');
+  });
 });
