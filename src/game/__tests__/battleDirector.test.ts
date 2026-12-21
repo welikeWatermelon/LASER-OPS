@@ -1,4 +1,5 @@
-import { BattleDirector, ENEMY_BEHAVIOR } from '../battleDirector';
+import { BattleDirector, ENEMY_SPAWN } from '../battleDirector';
+import { DEFAULT_ENEMY_BEHAVIOR } from '../enemyBehavior';
 import { GameCore } from '../gameCore';
 import { LocalHitAuthority } from '../hitAuthority';
 import { headingOf } from '../lookSpace';
@@ -57,7 +58,7 @@ test('소개 시간이 지나야 적이 나오고, 처음 바라본 방향 좌�
   at(WAVE_INTRO_MS);
   expect(director.visibleEnemies).toHaveLength(2);
   const headings = director.visibleEnemies.map((e) => headingOf(director.positionOf(e)));
-  headings.forEach((h) => expect(Math.abs(h)).toBeLessThanOrEqual(((ENEMY_BEHAVIOR.spreadDeg + 30) * Math.PI) / 180));
+  headings.forEach((h) => expect(Math.abs(h)).toBeLessThanOrEqual(((ENEMY_SPAWN.spreadDeg + 30) * Math.PI) / 180));
   expect(headings[0]).toBeLessThan(headings[1]);
 });
 
@@ -85,7 +86,7 @@ test('적은 다가와 2m에서 멈추고 주기적으로 공격한다', () => {
   const { director, at, run } = setup();
   at(WAVE_INTRO_MS);
   for (let t = WAVE_INTRO_MS; t <= WAVE_INTRO_MS + 20_000; t += 100) at(t);
-  director.visibleEnemies.forEach((e) => expect(e.distance).toBe(ENEMY_BEHAVIOR.stopDistanceM));
+  director.visibleEnemies.forEach((e) => expect(e.distance).toBe(DEFAULT_ENEMY_BEHAVIOR.stopDistanceM));
   expect((run as StoryRun).current.hp).toBeLessThan(100);
 });
 
@@ -158,4 +159,37 @@ test('처치 시각은 판정 중에 시계가 흘러도 발사 시각이다 (�
   }
   run.tick(COUNTDOWN_MS + 60_000);
   expect(run.result('r')!.kills.map((k) => k.atMs + COUNTDOWN_MS)).toEqual(fired);
+});
+
+test('적마다 설정의 행동 값대로 움직인다: 돌격형은 빨리 와서 더 가까이 멈추고 세게 때린다', () => {
+  const CHARGER: EnemyStats = { code: 'CHARGER', name: '돌격', hp: 100, radiusM: 0.35, role: 'CHARGER', speedMps: 0.9, stopDistanceM: 1.2, attackEveryMs: 2000, attackDamage: 20, attackWarnMs: 500 };
+  const stage: StageDef = { ...STAGE, waves: [{ enemies: [{ code: 'CHARGER', count: 1 }, { code: 'DUMMY', count: 1 }] }] };
+  let clock = 0;
+  let ids = 0;
+  const core = new GameCore(GUN, () => `s${++ids}`);
+  const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+  core.connect(authority);
+  const run = new StoryRun(stage, 3, 'G', 0);
+  const director = new BattleDirector(core, authority, run, {
+    enemyStats: [DUMMY, CHARGER],
+    spawn: { kind: 'waves', waveSpec: () => run.waveEnemies() },
+    originHeading: 0,
+    random: () => 0.5,
+    newId: () => `e${++ids}`,
+    now: () => clock,
+  });
+  const at = (t: number) => {
+    clock = t;
+    director.tick(t);
+  };
+  at(WAVE_INTRO_MS);
+  // 돌격형: 약 4.6m → 1.2m를 0.9m/s로 약 4초, 멈추고 2초 뒤 첫 공격. 정찰 드론은 8초에 1.8m 정도만 온다
+  for (let t = WAVE_INTRO_MS; t <= WAVE_INTRO_MS + 8_000; t += 100) at(t);
+  const [charger, dummy] = director.visibleEnemies;
+  expect(charger.behavior.role).toBe('CHARGER');
+  expect(charger.distance).toBe(1.2);
+  expect(dummy.distance).toBeGreaterThan(2);
+  // 돌격형만 붙어서 때렸다 (20씩)
+  expect((100 - run.current.hp) % 20).toBe(0);
+  expect(run.current.hp).toBeLessThan(100);
 });

@@ -13,6 +13,8 @@ export type StageDef = {
   name: string;
   waves: StageWave[];
   stars: StageStarRule;
+  /** 시작 전 작전 브리핑 (스토리 대사, 300자 이하). 없으면 없음 */
+  briefing?: string;
 };
 
 export const DEFAULT_STARS: StageStarRule = { minHpRatio: 0.5, minAccuracy: 0.7 };
@@ -23,6 +25,7 @@ export const PLAYER_MAX_HP = 100;
 
 const CODE = /^[0-9A-Za-z_-]{1,32}$/;
 /** 서버 Kotlin isBlank와 같은 공백 (Java isWhitespace ∪ isSpaceChar). JS trim과는 다르다 (FEFF 등) */
+export const MAX_BRIEFING_LENGTH = 300;
 const BLANK = /^[\t\n\u000B\f\r\u001C-\u001F\p{Zs}\u2028\u2029]*$/u;
 
 type UnknownRecord = Record<string, unknown>;
@@ -63,7 +66,12 @@ function parseStage(raw: unknown, enemyCodes: Set<string>): StageDef | null {
     if (minHpRatio === null || minAccuracy === null) return null;
     stars = { minHpRatio, minAccuracy };
   }
-  return { code, chapter, order, name, waves: parsedWaves, stars };
+  // 브리핑: 빼거나 null이면 없음, 문자열이 아니거나 300자 넘으면 규칙 위반 (서버와 같음)
+  const briefing = raw.briefing;
+  if (briefing !== undefined && briefing !== null && (typeof briefing !== 'string' || briefing.length > MAX_BRIEFING_LENGTH)) return null;
+  const stage: StageDef = { code, chapter, order, name, waves: parsedWaves, stars };
+  if (typeof briefing === 'string' && !BLANK.test(briefing)) stage.briefing = briefing;
+  return stage;
 }
 
 /** 검사하고 (chapter, order) 순서로 정렬한다. 하나라도 틀리면 null */

@@ -2,6 +2,7 @@ import type { Aim } from './aim';
 import { aimAtTargets } from './aim';
 import type { GameCore } from './gameCore';
 import type { LocalHitAuthority } from './hitAuthority';
+import { behaviorOf, type EnemyBehavior } from './enemyBehavior';
 import { directionOf } from './lookSpace';
 import type { StageEnemy } from './storyStages';
 import type { EnemyStats, Target, Vec3 } from './types';
@@ -27,25 +28,21 @@ export type SpawnPlan =
   | { kind: 'continuous'; alive: number; respawnMs: number; pickCode: () => string };
 
 /**
- * 적 행동 값. **기획 확정 전 임시 값**이다 (스펙 SGL-01: 적은 항상 플레이어 주변 2~5m).
- * 적 AI가 정해지면 게임 설정(enemies)으로 옮긴다 (CLAUDE.md 원칙 3, 앱 이슈 #33)
+ * 적이 나타나는 자리 (스펙 SGL-01: 적은 플레이어 주변 2~5m). 적마다 다른 행동 값(속도·멈추는 거리·공격)은
+ * 게임 설정 enemies에서 읽는다 (enemyBehavior.ts)
  */
-export const ENEMY_BEHAVIOR = {
-  spawnDistanceM: [4.2, 5],
-  stopDistanceM: 2,
-  approachMps: 0.22,
+export const ENEMY_SPAWN = {
+  distanceM: [4.2, 5],
   /** 처음 바라본 방향 기준 좌우로 이 각도 안에 나온다 */
   spreadDeg: 60,
   pitchDeg: [-6, 10],
-  /** 멈춘 뒤 이 간격으로 공격 */
-  attackEveryMs: 3_000,
-  attackDamage: 10,
 } as const;
 
 export type BattleEnemy = {
   id: string;
   code: string;
   name: string;
+  behavior: EnemyBehavior;
   heading: number;
   pitch: number;
   distance: number;
@@ -170,10 +167,10 @@ export class BattleDirector {
       this.nextSpawnAt = now + plan.respawnMs;
     }
 
-    const { stopDistanceM, approachMps, attackEveryMs, attackDamage } = ENEMY_BEHAVIOR;
     for (const enemy of this.enemies) {
+      const { stopDistanceM, speedMps, attackEveryMs, attackDamage } = enemy.behavior;
       if (enemy.distance > stopDistanceM) {
-        enemy.distance = Math.max(stopDistanceM, enemy.distance - (approachMps * dt) / 1000);
+        enemy.distance = Math.max(stopDistanceM, enemy.distance - (speedMps * dt) / 1000);
         if (enemy.distance === stopDistanceM) enemy.nextAttackAt = now + attackEveryMs;
       } else if (enemy.nextAttackAt !== null && now >= enemy.nextAttackAt) {
         enemy.nextAttackAt = now + attackEveryMs;
@@ -186,7 +183,7 @@ export class BattleDirector {
 
   private spawnAll(codes: string[]) {
     const random = this.options.random ?? Math.random;
-    const { spawnDistanceM, spreadDeg, pitchDeg } = ENEMY_BEHAVIOR;
+    const { distanceM: spawnDistanceM, spreadDeg, pitchDeg } = ENEMY_SPAWN;
     const continuous = this.options.spawn.kind === 'continuous';
     const n = codes.length;
     codes.forEach((code, i) => {
@@ -203,6 +200,7 @@ export class BattleDirector {
         id: this.options.newId(),
         code: stats.code,
         name: stats.name,
+        behavior: behaviorOf(stats),
         heading: this.options.originHeading + (headingDeg * Math.PI) / 180,
         pitch: ((pitchDeg[0] + random() * (pitchDeg[1] - pitchDeg[0])) * Math.PI) / 180,
         distance: spawnDistanceM[0] + random() * (spawnDistanceM[1] - spawnDistanceM[0]),

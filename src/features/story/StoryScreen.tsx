@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameConfig } from '@/features/config/GameConfigProvider';
 import { useSession } from '@/features/session/SessionProvider';
 import { colors, common } from '@/features/ui/theme';
+import { stageEnemyNames } from '@/game/gameConfig';
 import { enemyCount } from '@/game/storyStages';
 import { API_BASE_URL, isLocalServer } from '@/net/apiBaseUrl';
 import type { StoryBoard, StoryResultAnswer, StoryStageView } from '@/net/storyClient';
@@ -184,6 +185,8 @@ export function StoryScreen() {
             웨이브 {stageView.waveCount}개 · 적 {stageView.enemyCount}마리
             {stageDef ? ` · 별: 클리어, HP ${Math.round(stageDef.stars.minHpRatio * 100)}% 이상, 명중률 ${Math.round(stageDef.stars.minAccuracy * 100)}% 이상` : ''}
           </Text>
+          {stageDef && <Text style={styles.meta}>{`출현: ${stageEnemyNames(stageDef, config)}`}</Text>}
+          {stageDef?.briefing && <Text style={styles.briefing}>{stageDef.briefing}</Text>}
           {stageDef && !configMismatch && (
             <Pressable
               accessibilityRole="button"
@@ -283,6 +286,7 @@ const styles = StyleSheet.create({
   panel: { padding: 16, borderRadius: 8, backgroundColor: colors.panel, gap: 10 },
   panelTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   meta: { color: colors.subtext, fontSize: 13 },
+  briefing: { color: colors.text, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
   stars: { color: colors.star, fontSize: 28 },
   hint: { color: colors.subtext, fontSize: 13 },
   error: { color: colors.danger, fontSize: 14 },
