@@ -27,8 +27,8 @@ export type ResultQueueOptions<T, A> = {
   send: (result: T) => Promise<ApiResult<A>>;
   /** 이보다 많이 쌓이면 버린다 */
   max: number;
-  /** 넘칠 때 먼저 버릴 결과 (없으면 가장 오래된 것) */
-  dropFirst?: (result: T) => boolean;
+  /** 넘칠 때 버릴 결과의 위치 (없거나 -1이면 가장 오래된 것) */
+  pickDrop?: (results: T[]) => number;
 };
 
 /**
@@ -100,11 +100,11 @@ export class ResultQueue<T, A> {
   }
 
   private trim(list: Queued<T>[]): Queued<T>[] {
-    const { max, dropFirst } = this.options;
+    const { max, pickDrop } = this.options;
     const out = [...list];
     while (out.length > max) {
-      const preferred = dropFirst ? out.findIndex((q) => dropFirst(q.result)) : -1;
-      out.splice(preferred >= 0 ? preferred : 0, 1);
+      const picked = pickDrop ? pickDrop(out.map((q) => q.result)) : -1;
+      out.splice(picked >= 0 && picked < out.length ? picked : 0, 1);
     }
     return out;
   }

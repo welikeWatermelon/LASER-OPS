@@ -10,8 +10,8 @@ export class RankingQueue extends ResultQueue<RankingRunInput, RankingRunAnswer>
       idOf: (r) => r.runId,
       send,
       max: 100,
-      // 기록이 낮은 것부터 버린다
-      dropFirst: (r) => r.bestWave === 0,
+      // 기록(깬 웨이브)이 가장 낮은 것부터, 같으면 오래된 것부터 버린다
+      pickDrop: (results) => results.reduce((low, r, i) => (r.bestWave < results[low].bestWave ? i : low), 0),
     });
   }
 }

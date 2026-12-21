@@ -1,5 +1,6 @@
 import type { GameConfig } from '@/game/gameConfig';
 import { RankingRun, rankingWaveSize } from '@/game/rankingRun';
+import { WAVE_INTRO_MS } from '@/game/storyRun';
 
 /**
  * 개발 모드 전용. AR 전투 화면이 없는 빌드에서 기록 제출·랭킹 흐름을 확인하려고, [waves]개 웨이브를 깨고
@@ -14,8 +15,8 @@ export function simulateRanking(config: GameConfig, waves: number, now: number):
   const perEnemy = aimMs + (needed + 1) * shotGap;
 
   let total = 0;
-  for (let w = 1; w <= waves; w++) total += 3_000 + rankingWaveSize(w) * perEnemy;
-  total += 3_000 + 1_000;
+  for (let w = 1; w <= waves; w++) total += WAVE_INTRO_MS + rankingWaveSize(w) * perEnemy;
+  total += WAVE_INTRO_MS + 1_000;
   let t = now - total;
   const run = new RankingRun(config.version, weapon.code, t);
   let shot = 0;

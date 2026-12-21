@@ -34,6 +34,7 @@ export class RankingRun {
   private state: RankingRunState;
   private readonly waveDurations: number[] = [];
   private readonly shotIds = new Set<string>();
+  private readonly killShotIds = new Set<string>();
   private waveStartedAt: number;
   private endedAt: number | null = null;
 
@@ -63,7 +64,9 @@ export class RankingRun {
   hit(shotId: string, killed: boolean, now: number) {
     if (this.state.status !== 'PLAYING') return;
     this.countShot(shotId);
-    if (!killed) return;
+    // 같은 발사로 두 번 처치되지 않는다
+    if (!killed || this.killShotIds.has(shotId)) return;
+    this.killShotIds.add(shotId);
     const remaining = this.state.remainingInWave - 1;
     this.state = { ...this.state, kills: this.state.kills + 1, remainingInWave: remaining };
     if (remaining > 0) return;

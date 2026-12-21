@@ -17,7 +17,7 @@ export class StoryQueue extends ResultQueue<StoryResultInput, StoryResultAnswer>
       idOf: (r) => r.resultId,
       send,
       max: MAX_QUEUE,
-      dropFirst: (r) => !r.cleared,
+      pickDrop: (results) => results.findIndex((r) => !r.cleared),
     });
   }
 }

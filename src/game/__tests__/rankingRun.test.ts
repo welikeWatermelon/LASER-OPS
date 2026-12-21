@@ -31,4 +31,26 @@ describe('RankingRun (무한 웨이브)', () => {
     run.fired('late');
     expect(run.result('q')).toMatchObject({ bestWave: 0, shots: 0, playMs: 10_000, waveDurationsMs: [] });
   });
+
+  it('같은 발사로 두 번 처치를 알려도 한 번만 센다', () => {
+    const run = new RankingRun(1, 'BASIC', 0);
+    run.hit('a', true, 5_000);
+    run.hit('a', true, 5_100);
+    expect(run.current.kills).toBe(1);
+  });
+});
+
+describe('개발 서버 판별', () => {
+  it.each([
+    ['http://192.168.219.107:8080', true],
+    ['http://localhost:8080', true],
+    ['http://10.0.2.2:8080', true],
+    ['http://172.20.1.5:8080', true],
+    ['https://api.laserops.app', false],
+    ['http://172.40.1.5', false],
+    [null, false],
+  ])('%s → %s', (url, local) => {
+    const { isLocalServer } = require('../../net/apiBaseUrl');
+    expect(isLocalServer(url)).toBe(local);
+  });
 });

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameConfig } from '@/features/config/GameConfigProvider';
 import { useSession } from '@/features/session/SessionProvider';
 import { colors, common } from '@/features/ui/theme';
+import { API_BASE_URL, isLocalServer } from '@/net/apiBaseUrl';
 import type { MyRanking, RankingBoard, RankingPeriod } from '@/net/rankingClient';
 
 import { rankingApi, rankingQueue } from './rankingServices';
@@ -14,6 +15,9 @@ import { simulateRanking } from './simulateRanking';
 
 type Loaded = { board: RankingBoard; mine: MyRanking };
 type ViewState = { status: 'loading' } | { status: 'loaded'; data: Loaded } | { status: 'failed'; reason: string };
+
+/** 개발 모드 + 내 PC·사설망 서버일 때만 가짜 기록 버튼 (운영 랭킹에 가짜 기록이 오르지 않게) */
+const SHOW_DEV_TOOLS = __DEV__ && isLocalServer(API_BASE_URL);
 
 const TABS: { period: RankingPeriod; label: string }[] = [
   { period: 'all', label: '전체' },
@@ -34,27 +38,32 @@ export function RankingScreen() {
   const [simulating, setSimulating] = useState(false);
   const simulatingRef = useRef(false);
 
-  const load = useCallback(async (target: RankingPeriod) => {
+  /** 랭킹을 다시 읽는다. 쌓인 기록을 먼저 보내고, 못 보내고 남은 수를 돌려준다 */
+  const load = useCallback(async (target: RankingPeriod): Promise<number> => {
     const requestId = ++latestRequest.current;
     const settle = (next: ViewState) => {
       if (requestId === latestRequest.current) setView(next);
     };
     if (!rankingApi) {
       settle({ status: 'failed', reason: '서버 주소가 없어요 (.env의 EXPO_PUBLIC_API_BASE_URL)' });
-      return;
+      return 0;
     }
     settle({ status: 'loading' });
     // 쌓여 있던 기록을 먼저 보내야 내 순위가 맞다
+    let remaining = 0;
     if (userId) {
-      const report = await rankingQueue.flush(userId);
+      remaining = (await rankingQueue.flush(userId)).remaining;
       if (requestId === latestRequest.current) {
-        setPendingNotice(report.remaining > 0 ? `보내지 못한 기록 ${report.remaining}개가 있어요. 연결되면 다시 보낼게요` : null);
+        const notice = remaining > 0 ? `보내지 못한 기록 ${remaining}개가 있어요. 연결되면 다시 보낼게요` : null;
+        setPendingNotice(notice);
+        if (notice) AccessibilityInfo.announceForAccessibility(notice);
       }
     }
     const [board, mine] = await Promise.all([rankingApi.top(target), rankingApi.mine(target)]);
-    if (board.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(board) });
-    if (mine.kind !== 'ok') return settle({ status: 'failed', reason: describeFailure(mine) });
-    settle({ status: 'loaded', data: { board: board.value, mine: mine.value } });
+    if (board.kind !== 'ok') settle({ status: 'failed', reason: describeFailure(board) });
+    else if (mine.kind !== 'ok') settle({ status: 'failed', reason: describeFailure(mine) });
+    else settle({ status: 'loaded', data: { board: board.value, mine: mine.value } });
+    return remaining;
   }, [userId]);
 
   /** 개발 모드 전용: 가짜 한 판(웨이브 5개)을 큐로 보내고 랭킹을 다시 읽는다 */
@@ -64,9 +73,10 @@ export function RankingScreen() {
     setSimulating(true);
     try {
       const run = simulateRanking(config, 5, Date.now()).result(randomUUID());
-      if (run) await rankingQueue.add(userId, run);
-      await load(period);
-      AccessibilityInfo.announceForAccessibility('가짜 기록을 보냈어요');
+      if (!run) return;
+      await rankingQueue.add(userId, run);
+      const remaining = await load(period);
+      AccessibilityInfo.announceForAccessibility(remaining > 0 ? '큐에 넣었지만 아직 못 보냈어요' : '가짜 기록을 보냈어요');
     } finally {
       simulatingRef.current = false;
       setSimulating(false);
@@ -120,7 +130,7 @@ export function RankingScreen() {
       </View>
 
       {pendingNotice && <Text style={styles.reason}>{pendingNotice}</Text>}
-      {__DEV__ && (
+      {SHOW_DEV_TOOLS && (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: simulating || !userId }}
