@@ -99,3 +99,13 @@ export async function resolveGameConfig({
       return fallback(result.reason);
   }
 }
+
+/**
+ * 다시 받은 결과를 쓸지 고른다. 서버에서 받았으면 그 값, 처음에 기본값만 있었는데 저장본을 읽었으면 저장본,
+ * 그 밖(서버 실패·304)은 지금 설정을 그대로 둔다 (저장본으로 바뀌어 버전이 내려가지 않게).
+ * 바뀐 게 없으면 같은 객체를 돌려줘 화면이 다시 그려지지 않게 한다
+ */
+export function pickReloaded(current: ResolvedGameConfig | null, result: ResolvedGameConfig): ResolvedGameConfig {
+  if (!current || result.source === 'server' || (current.source === 'default' && result.source === 'cache')) return result;
+  return current.fetchError === result.fetchError ? current : { ...current, fetchError: result.fetchError };
+}

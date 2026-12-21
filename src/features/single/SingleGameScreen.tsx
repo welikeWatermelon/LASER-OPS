@@ -18,7 +18,9 @@ const INITIAL_SCENE = { scene: BattleScene };
 
 export function SingleGameScreen() {
   const insets = useSafeAreaInsets();
-  const gameConfig = useGameConfig();
+  const liveConfig = useGameConfig();
+  // 한 판 동안 쓸 설정을 고정한다 (게임 중에 설정을 다시 받아도 core와 적 스탯이 섞이지 않게)
+  const [gameConfig] = useState(() => liveConfig);
   const session = useSession();
   const [core] = useState(() => createSingleGame(gameConfig.config));
   const state = useSyncExternalStore(core.subscribe, core.getState);

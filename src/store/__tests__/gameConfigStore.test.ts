@@ -151,3 +151,20 @@ describe('게임 설정 고르기 (서버 → 저장본 → 기본값)', () => {
     expect(resolved).toEqual({ config: config(2), source: 'server' });
   });
 });
+
+describe('pickReloaded (다시 받은 설정을 쓸지)', () => {
+  const { pickReloaded } = require('../gameConfigStore');
+  const v = (version: number) => ({ version, weapons: [], enemies: [], stages: [] });
+  it('서버에서 받았으면 쓰고, 실패·304면 지금 것을 그대로 (같은 객체)', () => {
+    const current = { config: v(1), source: 'cache', fetchError: 'timeout' };
+    const fromServer = { config: v(2), source: 'server' };
+    expect(pickReloaded(current, fromServer)).toBe(fromServer);
+    const same = { config: v(1), source: 'cache', fetchError: 'timeout' };
+    expect(pickReloaded(current, same)).toBe(current);
+    expect(pickReloaded(current, { config: v(1), source: 'cache', fetchError: 'down' })).toEqual({ ...current, fetchError: 'down' });
+  });
+  it('기본값으로 시작했는데 저장본을 읽었으면 저장본', () => {
+    const cached = { config: v(1), source: 'cache' };
+    expect(pickReloaded({ config: v(0), source: 'default', fetchError: 'x' }, cached)).toBe(cached);
+  });
+});
