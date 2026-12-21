@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,7 +26,10 @@ type Load = { kind: 'loading' } | { kind: 'ok'; board: StoryBoard } | { kind: 'e
  */
 export function StoryScreen() {
   const insets = useSafeAreaInsets();
-  const { config } = useGameConfig();
+  const { config, reload: reloadConfig } = useGameConfig();
+  /** 서버 설정이 더 새로우면 한 번 다시 받는다 (버전마다 한 번) */
+  const triedConfigVersion = useRef<number | null>(null);
+  const [configReloading, setConfigReloading] = useState(false);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [selected, setSelected] = useState<string | null>(null);
   const [lastAnswer, setLastAnswer] = useState<StoryResultAnswer | null>(null);
@@ -64,6 +67,14 @@ export function StoryScreen() {
   const stageView = board?.chapters.flatMap((c) => c.stages).find((s) => s.code === selected);
   // 앱 설정과 서버 설정 버전이 다르면 웨이브 구성이 다를 수 있다
   const configMismatch = board !== null && board.configVersion !== config.version;
+  const serverConfigVersion = board?.configVersion ?? null;
+  useEffect(() => {
+    if (serverConfigVersion === null || serverConfigVersion <= config.version) return;
+    if (triedConfigVersion.current === serverConfigVersion) return;
+    triedConfigVersion.current = serverConfigVersion;
+    setConfigReloading(true);
+    void reloadConfig().finally(() => setConfigReloading(false));
+  }, [serverConfigVersion, config.version, reloadConfig]);
 
   const simulate = async () => {
     if (!stageDef || !userId || busyRef.current) return;
@@ -140,7 +151,9 @@ export function StoryScreen() {
           </View>
           {configMismatch && (
             <Text style={styles.hint}>
-              폰의 게임 설정(v{config.version})이 서버(v{board.configVersion})와 달라요. 앱을 다시 열면 새 설정을 받아요
+              {configReloading
+                ? `서버의 새 게임 설정(v${board.configVersion})을 받는 중이에요`
+                : `폰의 게임 설정(v${config.version})이 서버(v${board.configVersion})와 달라요. 연결을 확인하고 다시 열어 주세요`}
             </Text>
           )}
         </View>
@@ -175,7 +188,7 @@ export function StoryScreen() {
           ) : (
             <Text style={styles.hint}>스테이지 전투 화면은 다음 작업에서 붙여요.</Text>
           )}
-          {!stageDef && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 앱을 다시 열어 주세요</Text>}
+          {!stageDef && !configReloading && <Text style={styles.hint}>폰의 게임 설정에 이 스테이지가 없어요. 연결을 확인하고 다시 열어 주세요</Text>}
           {__DEV__ && isLocalServer(API_BASE_URL) && stageDef && (
             <Pressable
               accessibilityRole="button"

@@ -15,7 +15,7 @@ const SOURCE_LABEL = { server: '서버', cache: '저장본', default: '기본값
 export function ExpoGoHomeScreen() {
   const insets = useSafeAreaInsets();
   const { state, retry } = useSession();
-  const { config, source, fetchError } = useGameConfig();
+  const { config, source, fetchError, reload } = useGameConfig();
 
   const rows: [string, string][] = [
     ['서버', API_BASE_URL ?? '없음 (.env의 EXPO_PUBLIC_API_BASE_URL)'],
@@ -42,10 +42,13 @@ export function ExpoGoHomeScreen() {
 
       <Pressable
         accessibilityRole="button"
-        onPress={retry}
+        onPress={() => {
+          retry();
+          void reload();
+        }}
         style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
       >
-        <Text style={styles.buttonLabel}>계정 다시 확인</Text>
+        <Text style={styles.buttonLabel}>서버 다시 확인</Text>
       </Pressable>
 
       <View style={styles.menu}>
