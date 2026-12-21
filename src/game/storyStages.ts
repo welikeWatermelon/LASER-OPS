@@ -24,8 +24,10 @@ export const MAX_ENEMIES_PER_WAVE = 200;
 export const PLAYER_MAX_HP = 100;
 
 const CODE = /^[0-9A-Za-z_-]{1,32}$/;
-/** 서버 Kotlin isBlank와 같은 공백 (Java isWhitespace ∪ isSpaceChar). JS trim과는 다르다 (FEFF 등) */
+/** 브리핑 최대 길이 (서버 StoryStages.MAX_BRIEFING_LENGTH) */
 export const MAX_BRIEFING_LENGTH = 300;
+
+/** 서버 Kotlin isBlank와 같은 공백 (Java isWhitespace ∪ isSpaceChar). JS trim과는 다르다 (FEFF 등) */
 const BLANK = /^[\t\n\u000B\f\r\u001C-\u001F\p{Zs}\u2028\u2029]*$/u;
 
 type UnknownRecord = Record<string, unknown>;

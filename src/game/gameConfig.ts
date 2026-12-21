@@ -61,7 +61,8 @@ function parseEnemy(raw: unknown): EnemyStats | null {
     if (!isIntIn(rankingWeight, 0, 100)) return null;
     enemy.rankingWeight = rankingWeight;
   }
-  // 행동 값: 선택 필드는 빼기만 할 수 있고 null은 규칙 위반 (서버 GameConfigValidator와 같은 범위)
+  // 행동 값: 선택 필드는 빼기만 할 수 있고 null은 규칙 위반 (서버 GameConfigValidator와 같은 범위).
+  // 정수 칸의 3000.0은 JSON.parse 뒤 3000과 구분할 수 없어 앱은 통과시키지만, 서버가 그런 버전을 내려주지 않는다
   const { role, speedMps, stopDistanceM, attackEveryMs, attackDamage, attackWarnMs } = raw;
   if (role !== undefined) {
     if (!ENEMY_ROLES.includes(role as EnemyRole)) return null;

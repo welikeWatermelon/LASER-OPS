@@ -186,7 +186,7 @@ export function StoryScreen() {
             {stageDef ? ` · 별: 클리어, HP ${Math.round(stageDef.stars.minHpRatio * 100)}% 이상, 명중률 ${Math.round(stageDef.stars.minAccuracy * 100)}% 이상` : ''}
           </Text>
           {stageDef && <Text style={styles.meta}>{`출현: ${stageEnemyNames(stageDef, config)}`}</Text>}
-          {stageDef?.briefing && <Text style={styles.briefing}>{stageDef.briefing}</Text>}
+          {stageDef?.briefing ? <Text style={styles.briefing}>{stageDef.briefing}</Text> : null}
           {stageDef && !configMismatch && (
             <Pressable
               accessibilityRole="button"

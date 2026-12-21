@@ -241,10 +241,10 @@ function BattleSession({
           <Brackets size={14} />
           <Text style={styles.code}>{stage ? `STORY // ${stage.code}` : 'RANKING // TIME ATTACK'}</Text>
           <Text style={common.heading}>{stage ? stage.name : '60초 타임어택'}</Text>
-          {stage?.briefing && <Text style={styles.briefingText}>{`" ${stage.briefing} "`}</Text>}
+          {stage?.briefing ? <Text style={styles.briefingText}>{`" ${stage.briefing} "`}</Text> : null}
           {stage && <Text style={styles.enemyList}>{`출현: ${stageEnemyNames(stage, config)}`}</Text>}
           {!stage && config.version < RANKING_SEASON_MIN_CONFIG_VERSION && (
-            <Text style={styles.seasonWarn}>서버 게임 설정을 아직 못 받아서, 이번 판은 연습으로만 할 수 있어요 (랭킹에 오르지 않아요)</Text>
+            <Text style={styles.seasonWarn}>{`최신 게임 설정(v${RANKING_SEASON_MIN_CONFIG_VERSION} 이상)을 못 받아서, 이번 판은 연습으로만 할 수 있어요 (랭킹에 오르지 않아요)`}</Text>
           )}
           <Text style={styles.warnTitle}>⚠ 주변을 먼저 확인하세요</Text>
           <Text style={common.body}>계단·차도·물가나 사람이 많은 곳에서는 하지 마세요. 화면만 보고 걷지 말고, 제자리에서 몸을 돌려 조준해요.</Text>
@@ -400,7 +400,14 @@ function BattleHud({
 
       {/* 보스 HP (화면 위 가운데) */}
       {bossEnemy && (
-        <View pointerEvents="none" style={[styles.bossBar, { top: insets.top + 10 }]} accessible accessibilityLabel={`보스 HP ${director.hpOf(bossEnemy)}`}>
+        <View
+          pointerEvents="none"
+          style={[styles.bossBar, { top: insets.top + 10 }]}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`${bossEnemy.name} HP`}
+          accessibilityValue={{ min: 0, max: bossEnemy.maxHp, now: director.hpOf(bossEnemy) }}
+        >
           <Text style={styles.hudCode}>{bossEnemy.name}</Text>
           <View style={styles.bossTrack}>
             <View style={[styles.bossFill, { width: `${(director.hpOf(bossEnemy) / bossEnemy.maxHp) * 100}%` }]} />
@@ -882,7 +889,7 @@ const styles = StyleSheet.create({
   aimLine: { position: 'absolute', height: 2, backgroundColor: 'rgba(255, 75, 75, 0.75)' },
   warnMark: { position: 'absolute', color: colors.danger, fontFamily: fonts.mono, fontSize: 22, fontWeight: '900' },
   bossBar: { position: 'absolute', alignSelf: 'center', alignItems: 'center', gap: 4 },
-  bossTrack: { width: 280, height: 8, borderWidth: 1, borderColor: colors.warn, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
+  bossTrack: { width: 280, maxWidth: '40%', height: 8, borderWidth: 1, borderColor: colors.warn, backgroundColor: 'rgba(2, 8, 3, 0.6)' },
   bossFill: { height: '100%', backgroundColor: colors.warn },
   hpMini: {
     position: 'absolute',

@@ -193,3 +193,30 @@ test('적마다 설정의 행동 값대로 움직인다: 돌격형은 빨리 와
   expect((100 - run.current.hp) % 20).toBe(0);
   expect(run.current.hp).toBeLessThan(100);
 });
+
+test('멈추는 거리가 나오는 거리 이상인 적도 그 자리에서 공격한다, 피해 0인 적은 때리지 않는다', () => {
+  const FAR: EnemyStats = { code: 'FAR', name: '먼 적', hp: 100, radiusM: 0.3, stopDistanceM: 5, attackEveryMs: 1000, attackDamage: 10 };
+  const HARMLESS: EnemyStats = { code: 'HARMLESS', name: '무해', hp: 100, radiusM: 0.3, stopDistanceM: 5, attackEveryMs: 1000, attackDamage: 0 };
+  for (const [stats, expectHit] of [[FAR, true], [HARMLESS, false]] as const) {
+    const stage: StageDef = { ...STAGE, waves: [{ enemies: [{ code: stats.code, count: 1 }] }] };
+    let clock = 0;
+    let ids = 0;
+    const core = new GameCore(GUN, () => `s${++ids}`);
+    const authority = new LocalHitAuthority((id) => core.getState().targets.find((t) => t.id === id), () => GUN);
+    core.connect(authority);
+    const run = new StoryRun(stage, 3, 'G', 0);
+    const director = new BattleDirector(core, authority, run, {
+      enemyStats: [stats],
+      spawn: { kind: 'waves', waveSpec: () => run.waveEnemies() },
+      originHeading: 0,
+      random: () => 0.5,
+      newId: () => `e${++ids}`,
+      now: () => clock,
+    });
+    for (let t = WAVE_INTRO_MS; t <= WAVE_INTRO_MS + 3_000; t += 100) {
+      clock = t;
+      director.tick(t);
+    }
+    expect(run.current.hp < 100).toBe(expectHit);
+  }
+});

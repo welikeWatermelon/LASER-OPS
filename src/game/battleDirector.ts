@@ -172,9 +172,13 @@ export class BattleDirector {
       if (enemy.distance > stopDistanceM) {
         enemy.distance = Math.max(stopDistanceM, enemy.distance - (speedMps * dt) / 1000);
         if (enemy.distance === stopDistanceM) enemy.nextAttackAt = now + attackEveryMs;
-      } else if (enemy.nextAttackAt !== null && now >= enemy.nextAttackAt) {
+      } else if (enemy.nextAttackAt === null) {
+        // 나온 자리가 이미 멈추는 거리 안이면(멈추는 거리 4.2m 이상) 그 자리에서 공격을 시작한다
         enemy.nextAttackAt = now + attackEveryMs;
-        this.run.damaged(attackDamage, now);
+      } else if (now >= enemy.nextAttackAt) {
+        enemy.nextAttackAt = now + attackEveryMs;
+        // 피해 0인 적은 위협만 한다 (랭킹 경직도 없음)
+        if (attackDamage > 0) this.run.damaged(attackDamage, now);
         if (this.run.current.status !== 'PLAYING') break;
       }
     }
