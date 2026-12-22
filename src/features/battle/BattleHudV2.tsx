@@ -4,7 +4,8 @@ import { AccessibilityInfo, Alert, AppState, Pressable, StyleSheet, useWindowDim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type HudTheme, useHudTheme } from '@/features/ui/hudTheme';
-import { Battle3D, type Gfx3DStatus } from '@/gfx/Battle3D';
+import type { Gfx3DStatus } from '@/gfx/Battle3D';
+import { loadBattle3D } from '@/gfx/loadBattle3D';
 import { isWithinHitCone } from '@/game/aim';
 import type { BattleDirector, BattleEnemy, BattleEvent } from '@/game/battleDirector';
 import type { GameCore } from '@/game/gameCore';
@@ -88,7 +89,9 @@ export function BattleHudV2({
   const [, setFrame] = useState(0);
   const [aiming, setAiming] = useState(false);
   // 3D(적·총)를 다 읽기 전이나 실패하면 2D로 그린다
-  const [gfx3d, setGfx3d] = useState<Gfx3DStatus>('loading');
+  // 3D 파일을 불러오지 못하면 처음부터 2D
+  const Battle3D = loadBattle3D()?.Battle3D ?? null;
+  const [gfx3d, setGfx3d] = useState<Gfx3DStatus>(Battle3D ? 'loading' : 'failed');
   const onFps3d = useCallback((v: number) => {
     if (__DEV__) fx.current.fps = v;
   }, []);
@@ -334,7 +337,7 @@ export function BattleHudV2({
   return (
     <View style={StyleSheet.absoluteFill} {...dragHandlers}>
       {/* 3D: 적 5종·파괴 연출·1인칭 총 (expo-gl). 2D 표시(HP 막대·조준 테두리)는 이 위에 */}
-      <Battle3D core={core} director={director} clock={clock} forward={forward} hfovDeg={hfov} aiming={aiming} onStatus={setGfx3d} onFps={onFps3d} />
+      {Battle3D && <Battle3D core={core} director={director} clock={clock} forward={forward} hfovDeg={hfov} aiming={aiming} onStatus={setGfx3d} onFps={onFps3d} />}
 
       {/* 적 */}
       {director.visibleEnemies.map((enemy) => (
