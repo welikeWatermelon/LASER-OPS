@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 전투 HUD 한글 글꼴을 쓰는 글자만 남겨 만든다 (원본 Noto Sans KR 한 굵기 6MB → 약 30KB).
 # 필요: Python fonttools (pip install fonttools). 원본 글꼴(54MB)은 의존성에 넣지 않고, 없으면 여기서 저장 없이 받는다
+# 라이선스: SIL Open Font License 1.1 (assets/fonts/OFL-NotoSansKR.txt). 글자만 남긴 파일도 같은 라이선스로 함께 배포한다
 # 실행: npm run make:hud-font  (레포 루트에서)
 set -euo pipefail
 cd "$(dirname "$0")/.."
