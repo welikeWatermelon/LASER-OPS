@@ -53,4 +53,3 @@ test('서버 오류 코드마다 다른 안내 (모양 오류와 예약어를 �
   expect(describeAccountError('RESERVED_NICKNAME')).not.toBe(describeAccountError('BAD_NICKNAME'));
   expect(describeAccountError('NICKNAME_TAKEN')).toBe('이미 쓰는 닉네임이에요');
 });
-

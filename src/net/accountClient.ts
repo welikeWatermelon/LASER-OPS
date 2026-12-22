@@ -44,7 +44,7 @@ export function describeAccountError(code: string | null): string {
     case 'BAD_NICKNAME':
       return '닉네임은 한글·영문·숫자·_로 2~12자예요 (띄어쓰기·이모지는 안 돼요)';
     case 'RESERVED_NICKNAME':
-      return '자동으로 붙는 이름(게스트·요원 번호)이나 탈퇴·운영자처럼 보이는 이름은 쓸 수 없어요';
+      return '자동으로 붙는 이름(게스트·요원 번호)이나 탈퇴·운영자·admin으로 시작하는 이름은 쓸 수 없어요';
     case 'TOO_MANY_REQUESTS':
       return '너무 자주 바꿨어요. 잠시 후 다시 해 주세요';
     case 'UNAUTHORIZED':
