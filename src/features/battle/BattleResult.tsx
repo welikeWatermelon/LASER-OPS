@@ -100,7 +100,12 @@ export function BattleResult({
   }, []);
 
   return (
-    <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24, paddingLeft: insets.left + 32, paddingRight: insets.right + 32 }]}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24, paddingLeft: insets.left + 32, paddingRight: insets.right + 32 },
+      ]}
+    >
       <View style={styles.columns}>
         <View style={styles.left}>
           <Text style={styles.code}>{summary.kind === 'story' ? `STORY // ${summary.stage.code} ${summary.stage.name}` : 'RANKING // 60s TIME ATTACK'}</Text>
@@ -110,7 +115,7 @@ export function BattleResult({
           {stars !== null && (
             <Text style={styles.stars} accessibilityLabel={`별 ${stars}개${starsConfirmed ? '' : ', 예상'}`}>
               {'★'.repeat(stars) + '☆'.repeat(3 - stars)}
-              {!starsConfirmed && <Text style={styles.estimate}>  예상</Text>}
+              {!starsConfirmed && <Text style={styles.estimate}> 예상</Text>}
             </Text>
           )}
           {unlocked.length > 0 && <Text style={styles.unlocked}>{`${unlocked.join(', ')} 열림!`}</Text>}
@@ -134,7 +139,7 @@ export function BattleResult({
             )}
           </View>
           {summary.kind === 'ranking' && summary.abandoned ? (
-            <LogLine tone="warn">SYNC   그만둔 판은 랭킹에 기록하지 않아요</LogLine>
+            <LogLine tone="warn">SYNC 그만둔 판은 랭킹에 기록하지 않아요</LogLine>
           ) : (
             <SendLine signedIn={signedIn} sent={sent} />
           )}
@@ -142,16 +147,26 @@ export function BattleResult({
 
         <View style={styles.actions}>
           {summary.kind === 'story' && summary.cleared && !rejected && summary.nextStage && (
-            <Pressable accessibilityRole="button" onPress={() => onNext(summary.nextStage!)} style={({ pressed }) => [common.button, styles.wide, pressed && common.buttonPressed]}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onNext(summary.nextStage!)}
+              style={({ pressed }) => [common.button, styles.wide, pressed && common.buttonPressed]}
+            >
               <Text style={common.buttonLabel}>{`다음 스테이지 ${summary.nextStage}`}</Text>
             </Pressable>
           )}
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
-            style={({ pressed }) => [summary.kind === 'story' && summary.cleared && !rejected && summary.nextStage ? common.buttonSecondary : common.button, styles.wide, pressed && common.buttonPressed]}
+            style={({ pressed }) => [
+              summary.kind === 'story' && summary.cleared && !rejected && summary.nextStage ? common.buttonSecondary : common.button,
+              styles.wide,
+              pressed && common.buttonPressed,
+            ]}
           >
-            <Text style={[common.buttonLabel, summary.kind === 'story' && summary.cleared && !rejected && summary.nextStage && common.buttonSecondaryLabel]}>다시 하기</Text>
+            <Text style={[common.buttonLabel, summary.kind === 'story' && summary.cleared && !rejected && summary.nextStage && common.buttonSecondaryLabel]}>
+              다시 하기
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -167,16 +182,16 @@ export function BattleResult({
 }
 
 function SendLine({ signedIn, sent }: { signedIn: boolean; sent: Sent<unknown> }) {
-  if (!signedIn) return <LogLine tone="warn">SYNC   서버에 연결되지 않은 채 시작해서 이번 기록은 저장하지 못했어요</LogLine>;
-  if (sent.kind === 'sending') return <LogLine>SYNC   기록 보내는 중…</LogLine>;
+  if (!signedIn) return <LogLine tone="warn">SYNC 서버에 연결되지 않은 채 시작해서 이번 기록은 저장하지 못했어요</LogLine>;
+  if (sent.kind === 'sending') return <LogLine>SYNC 기록 보내는 중…</LogLine>;
   const outcome = sent.outcome;
-  if (outcome === null) return <LogLine tone="warn">SYNC   너무 긴 판이라 기록을 낼 수 없어요</LogLine>;
+  if (outcome === null) return <LogLine tone="warn">SYNC 너무 긴 판이라 기록을 낼 수 없어요</LogLine>;
   if (outcome.kind === 'answered') {
     const notAccepted = 'accepted' in (outcome.answer as object) && !(outcome.answer as StoryResultAnswer).accepted;
-    return notAccepted ? <LogLine tone="danger">SYNC   서버 검증에서 인정되지 않았어요</LogLine> : <LogLine>SYNC   서버에 저장했어요</LogLine>;
+    return notAccepted ? <LogLine tone="danger">SYNC 서버 검증에서 인정되지 않았어요</LogLine> : <LogLine>SYNC 서버에 저장했어요</LogLine>;
   }
   if (outcome.kind === 'dropped') return <LogLine tone="danger">{`SYNC   서버가 받지 않았어요 (${outcome.code ?? '모양 오류'})`}</LogLine>;
-  return <LogLine tone="warn">SYNC   아직 못 보냈어요. 연결되면 다시 보낼게요</LogLine>;
+  return <LogLine tone="warn">SYNC 아직 못 보냈어요. 연결되면 다시 보낼게요</LogLine>;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

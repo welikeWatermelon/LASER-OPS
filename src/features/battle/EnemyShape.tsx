@@ -51,7 +51,9 @@ export function EnemyShape({ role, size, color, charging, theme }: { role: Enemy
               },
             ]}
           />
-          <View style={[styles.abs, { width: size * 0.36, height: size * 0.26, top: size * 0.24, backgroundColor: charging ? 'rgba(255,75,75,0.6)' : 'rgba(2,8,3,0.55)' }]} />
+          <View
+            style={[styles.abs, { width: size * 0.36, height: size * 0.26, top: size * 0.24, backgroundColor: charging ? 'rgba(255,75,75,0.6)' : 'rgba(2,8,3,0.55)' }]}
+          />
           <Text style={[styles.abs, styles.chevron, { top: size * 0.22, fontSize: Math.max(9, size * 0.2), color: colors.background }]}>︾</Text>
         </View>
       );
@@ -59,7 +61,13 @@ export function EnemyShape({ role, size, color, charging, theme }: { role: Enemy
       // 두꺼운 사각 장갑 + 안쪽 판 (느리고 단단함)
       return (
         <View style={styles.center}>
-          <View style={[styles.box, glow, { width: size * 0.7, height: size * 0.7, borderWidth: Math.max(3, size * 0.07), borderColor: color, backgroundColor: fill, borderRadius: size * 0.1 }]}>
+          <View
+            style={[
+              styles.box,
+              glow,
+              { width: size * 0.7, height: size * 0.7, borderWidth: Math.max(3, size * 0.07), borderColor: color, backgroundColor: fill, borderRadius: size * 0.1 },
+            ]}
+          >
             <View style={[styles.plate, { width: size * 0.34, height: size * 0.34, borderColor: color }]} />
           </View>
         </View>
@@ -69,7 +77,9 @@ export function EnemyShape({ role, size, color, charging, theme }: { role: Enemy
       return (
         <View style={[styles.box, glow, { width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: color, backgroundColor: fill }]}>
           <View style={[styles.box, { width: size * 0.68, height: size * 0.68, borderRadius: size * 0.34, borderWidth: 2, borderColor: color }]}>
-            <View style={[styles.dot, { width: size * 0.22, height: size * 0.22, backgroundColor: charging ? colors.danger : colors.warn, transform: [{ rotate: '45deg' }] }]} />
+            <View
+              style={[styles.dot, { width: size * 0.22, height: size * 0.22, backgroundColor: charging ? colors.danger : colors.warn, transform: [{ rotate: '45deg' }] }]}
+            />
           </View>
         </View>
       );

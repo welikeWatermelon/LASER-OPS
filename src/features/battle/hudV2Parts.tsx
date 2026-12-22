@@ -10,7 +10,15 @@ import type { HudTheme } from '@/features/ui/hudTheme';
  */
 
 /** 숫자·영문 글자 (그림자·글꼴·야간 작전 판까지 테마대로) */
-export function HudText({ theme, size, weight = 'bold', color, style, children, ...rest }: {
+export function HudText({
+  theme,
+  size,
+  weight = 'bold',
+  color,
+  style,
+  children,
+  ...rest
+}: {
   theme: HudTheme;
   size: number;
   weight?: 'semibold' | 'bold';
@@ -163,7 +171,9 @@ export function GunSilhouette({ theme, pose, flash }: { theme: HudTheme; pose: '
   return (
     <View style={{ width: 200, height: 180, transform }} pointerEvents="none">
       <Svg width={200} height={180} viewBox="0 0 200 180">
-        {flash && <Path d="M100 0 L107 15 L122 12 L111 23 L118 34 L104 29 L100 42 L96 29 L82 34 L89 23 L78 12 L93 15 Z" fill="#FFF3D6" stroke="#FFB347" strokeWidth={2} />}
+        {flash && (
+          <Path d="M100 0 L107 15 L122 12 L111 23 L118 34 L104 29 L100 42 L96 29 L82 34 L89 23 L78 12 L93 15 Z" fill="#FFF3D6" stroke="#FFB347" strokeWidth={2} />
+        )}
         <Path d="M84 100 H116 V180 H84 Z" fill="#232527" />
         <Path d="M66 46 L134 46 L138 104 L62 104 Z" fill="#2F3235" stroke="#1A1B1D" strokeWidth={2} />
         <Path d="M68 80 v18 M73 80 v18 M127 80 v18 M132 80 v18" stroke="#1A1B1D" strokeWidth={2} />
@@ -185,7 +195,19 @@ export function GunSilhouette({ theme, pose, flash }: { theme: HudTheme; pose: '
 }
 
 /** 저격형 조준선 (적 화면 위치 → 조준점) */
-export function LaserLine({ theme, from, to, width, height }: { theme: HudTheme; from: { x: number; y: number }; to: { x: number; y: number }; width: number; height: number }) {
+export function LaserLine({
+  theme,
+  from,
+  to,
+  width,
+  height,
+}: {
+  theme: HudTheme;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  width: number;
+  height: number;
+}) {
   return (
     <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
       <Line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="rgba(255,59,48,0.35)" strokeWidth={7} />

@@ -22,6 +22,7 @@ import { LocalHitAuthority } from '@/game/hitAuthority';
 import { headingOf } from '@/game/lookSpace';
 import { StoryRun } from '@/game/storyRun';
 import type { StageDef } from '@/game/storyStages';
+import type { Vec3 } from '@/game/types';
 import { pickRankingEnemy, RANKING_SEASON_MIN_CONFIG_VERSION, TimeAttackRun } from '@/game/timeAttack';
 import type { RankingRunAnswer } from '@/net/rankingClient';
 import type { StoryResultAnswer } from '@/net/storyClient';
@@ -380,3 +381,21 @@ const styles = StyleSheet.create({
   },
   topRight: { position: 'absolute', alignItems: 'flex-end', gap: 4 },
 });
+
+/** onEnd를 판마다 고정해서, 화면이 다시 그려져도 HUD 프레임 루프가 끊겼다 다시 걸리지 않게 */
+function PlayingHud({
+  game,
+  stage,
+  forward,
+  dragHandlers,
+  finish,
+}: {
+  game: Game;
+  stage: StageDef | undefined;
+  forward: React.RefObject<Vec3>;
+  dragHandlers: object;
+  finish: (game: Game) => void;
+}) {
+  const onEnd = useCallback(() => finish(game), [finish, game]);
+  return <BattleHudV2 game={game} stage={stage} forward={forward} dragHandlers={dragHandlers} onEnd={onEnd} clock={game.clock.now} pauser={game.clock} />;
+}

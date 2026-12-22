@@ -303,12 +303,13 @@ export function BattleHudV2({
   const openMenuRef = useRef(openMenu);
   openMenuRef.current = openMenu;
 
-  // 앱이 뒤로 가면(전화·홈 버튼) 멈추고, 돌아오면 일시정지 메뉴를 띄운다
+  // 앱이 뒤로 가거나 가려지면(홈 버튼·제어 센터·전화 수신 화면) 멈추고, 돌아오면 일시정지 메뉴를 띄운다
   useEffect(() => {
     if (!pauser) return;
     let away = false;
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background' && !menuOpen.current && !ended.current) {
+      // iOS는 제어 센터·알림 센터·앱 전환기·전화 수신 화면에서 'inactive'만 오고 돌아올 수 있어서 그때도 멈춘다
+      if (state !== 'active' && !menuOpen.current && !ended.current) {
         away = true;
         pauser.pause();
       } else if (state === 'active' && away) {

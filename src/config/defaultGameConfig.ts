@@ -5,8 +5,7 @@ import weapons from './weapons.default.json';
 
 /**
  * 서버에도 저장본에도 설정이 없을 때 쓰는 앱 내장 기본값 (version 0).
- * 무기는 서버 최신(v4, P17 권총 17발)과 같게, 적은 서버 첫 설정(v1)의 연습용 적 하나로 둔다.
- * version 0 기록은 랭킹에 오르지 않는다 (서버가 시즌 전으로 판정).
+ * 서버 첫 설정(v1)과 같은 값으로 맞춰둔다.
  */
 export const DEFAULT_GAME_CONFIG: GameConfig = (() => {
   const config = parseGameConfig({ version: 0, weapons, enemies, stages: [] });

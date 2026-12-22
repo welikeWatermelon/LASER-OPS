@@ -151,8 +151,9 @@ const Scene = memo(function Scene({ core, director, clock, forward, hfovDeg, aim
       onReady();
     }
 
+    // FPS는 실제 시간으로 잰다 (게임 시계는 일시정지하면 멈춰서 숫자가 부풀려진다)
     const c = counter.current;
-    const now = clock();
+    const now = performance.now();
     c.frames += 1;
     if (c.since === 0) c.since = now;
     if (now - c.since >= 1000) {

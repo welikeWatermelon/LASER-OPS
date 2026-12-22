@@ -1,10 +1,10 @@
 [
   {
-    "code": "P17",
-    "name": "P17 권총",
+    "code": "BASIC",
+    "name": "기본",
     "damage": 100,
     "rpm": 300,
-    "magazineSize": 17,
+    "magazineSize": 30,
     "reloadMs": 1500
   }
 ]

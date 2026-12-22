@@ -18,8 +18,8 @@ describe('게임 설정 모양 검사', () => {
 
   test('앱 기본값은 계약 모양을 지키고 version 0이다', () => {
     expect(DEFAULT_GAME_CONFIG.version).toBe(0);
-    // 무기는 서버 최신(v4)과 같은 P17 권총 17발 (2026-12-22 결정)
-    expect(DEFAULT_GAME_CONFIG.weapons).toEqual([{ code: 'P17', name: 'P17 권총', damage: 100, rpm: 300, magazineSize: 17, reloadMs: 1500 }]);
+    // 앱 기본값(v0)은 서버 v1과 같게 둔다 (ranking.md: 서버가 v0 기록을 v1로 검사한다). 서버에 붙으면 v4(P17)를 받는다
+    expect(DEFAULT_GAME_CONFIG.weapons[0]).toEqual(weapon);
     expect(DEFAULT_GAME_CONFIG.enemies[0]).toEqual(enemy);
   });
 

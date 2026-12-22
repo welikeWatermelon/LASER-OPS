@@ -73,13 +73,13 @@ export function aimWorldCamera(cam: THREE.PerspectiveCamera, forward: readonly [
 
 /**
  * 게임 시계로 잰 프레임 사이 시간(초)을 돌려주는 함수를 만든다. 일시정지하면 0이라 애니메이션도 멈춘다.
- * 처음 한 번은 0. 프레임이 오래 끊겼다 와도(앱이 뒤로 갔다 옴) 한 번에 0.1초까지만 넘긴다
+ * 처음 한 번은 0. 프레임이 오래 끊겼다 와도 한 번에 0.25초까지만 넘긴다 (느린 기기에서 장전 클립이 코어보다 늦지 않을 만큼)
  */
 export function gameDelta(clock: () => number): () => number {
   let last: number | null = null;
   return () => {
     const now = clock();
-    const dt = last === null ? 0 : Math.max(0, Math.min(0.1, (now - last) / 1000));
+    const dt = last === null ? 0 : Math.max(0, Math.min(0.25, (now - last) / 1000));
     last = now;
     return dt;
   };

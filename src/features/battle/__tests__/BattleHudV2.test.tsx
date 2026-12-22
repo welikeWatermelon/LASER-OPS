@@ -262,11 +262,23 @@ test('3D를 못 그리면 2D 총으로', async () => {
 describe('일시정지: 게임 시간이 멈춘다', () => {
   type Button = { text: string; onPress?: () => void };
   let alertSpy: jest.SpyInstance;
+  let appStateSpy: jest.SpyInstance;
+  let appStateListener: ((s: AppStateStatus) => void) | undefined;
   beforeEach(() => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    appStateListener = undefined;
+    appStateSpy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, l) => {
+      appStateListener = l as (s: AppStateStatus) => void;
+      return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
+    });
   });
-  afterEach(() => alertSpy.mockRestore());
+  // 중간 단언이 실패해도 다음 테스트로 새지 않게
+  afterEach(() => {
+    alertSpy.mockRestore();
+    appStateSpy.mockRestore();
+  });
   const lastButtons = () => alertSpy.mock.calls.at(-1)![2] as Button[];
+  const lastOptions = () => alertSpy.mock.calls.at(-1)![3] as { cancelable?: boolean; onDismiss?: () => void };
 
   async function renderPausable() {
     const battleClock = new BattleClock(now);
@@ -311,14 +323,11 @@ describe('일시정지: 게임 시간이 멈춘다', () => {
     expect((game.run as TimeAttackRun).abandoned).toBe(true);
   });
 
-  test('앱이 뒤로 가면 멈추고, 돌아오면 일시정지 메뉴가 뜬다', async () => {
-    let listener: ((s: AppStateStatus) => void) | undefined;
-    const sub = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, l) => {
-      listener = l as (s: AppStateStatus) => void;
-      return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
-    });
+  test.each(['background', 'inactive'] as const)('앱이 %s가 되면 멈추고, 돌아오면 일시정지 메뉴가 뜬다', async (away) => {
     const { battleClock } = await renderPausable();
-    await act(async () => listener!('background'));
+    const listener = appStateListener;
+    // iOS 제어 센터·앱 전환기·전화 수신 화면은 inactive만 온다
+    await act(async () => listener!(away));
     expect(battleClock.paused).toBe(true);
     await step(30_000);
     expect(screen.getByText('1:00')).toBeTruthy();
@@ -327,6 +336,18 @@ describe('일시정지: 게임 시간이 멈춘다', () => {
     expect(battleClock.paused).toBe(true);
     await act(async () => lastButtons().find((b) => b.text === '계속하기')!.onPress!());
     expect(battleClock.paused).toBe(false);
-    sub.mockRestore();
+  });
+
+  test('Android 뒤로 가기로 메뉴를 닫아도 이어지고, 메뉴는 두 번 열리지 않는다', async () => {
+    const { battleClock } = await renderPausable();
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    // 메뉴가 열린 동안 앱이 가려졌다 돌아와도 새 메뉴를 띄우지 않는다
+    await act(async () => appStateListener!('inactive'));
+    await act(async () => appStateListener!('active'));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(lastOptions().cancelable).toBe(true);
+    await act(async () => lastOptions().onDismiss!());
+    expect(battleClock.paused).toBe(false);
   });
 });
