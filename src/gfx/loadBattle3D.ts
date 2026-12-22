@@ -1,4 +1,5 @@
 import type * as Battle3DModule from './Battle3D';
+import { installHermesPolyfills } from './hermesPolyfills';
 
 type ErrorHandler = (error: unknown, isFatal?: boolean) => void;
 type ErrorUtilsLike = { getGlobalHandler(): ErrorHandler; setGlobalHandler(handler: ErrorHandler): void };
@@ -24,7 +25,9 @@ export function loadSafely<T>(load: () => T | undefined, isUsable: (mod: T) => b
     if (previous) errorUtils?.setGlobalHandler(previous);
   }
   if (failure || mod === undefined || mod === null || !isUsable(mod)) {
-    console.warn('[gfx] 3D를 불러오지 못해 2D로 그려요', failure);
+    // 어느 파일·함수에서 났는지 보이게 호출 경로를 같이 남긴다 (Metro 터미널에 그대로 찍힌다)
+    const stack = failure instanceof Error && failure.stack ? `\n${failure.stack.split('\n').slice(0, 15).join('\n')}` : '';
+    console.warn(`[gfx] 3D를 불러오지 못해 2D로 그려요: ${String(failure)}${stack}`);
     return null;
   }
   return mod;
@@ -39,6 +42,8 @@ let cached: typeof Battle3DModule | null | undefined;
 
 export function loadBattle3D(): typeof Battle3DModule | null {
   if (cached === undefined) {
+    // 3D 라이브러리를 불러오기 전에 채운다 (불러오는 순간 쓰는 라이브러리가 있어도 되게)
+    installHermesPolyfills();
     cached = loadSafely(
       () => require('./Battle3D') as typeof Battle3DModule | undefined,
       (mod) => typeof mod.Battle3D === 'object' || typeof mod.Battle3D === 'function',

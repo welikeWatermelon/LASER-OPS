@@ -64,3 +64,13 @@ test('loadBattle3D: 실패하면 한 번만 시도하고 null', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
+
+test('실패하면 어느 함수에서 났는지 호출 경로를 경고에 남긴다', () => {
+  const eu = fakeErrorUtils();
+  function polyfills() {
+    throw new TypeError('undefined is not a function');
+  }
+  loadSafely(() => polyfills() as undefined, usable, eu.utils);
+  expect(warn.mock.calls[0][0]).toContain('TypeError: undefined is not a function');
+  expect(warn.mock.calls[0][0]).toContain('polyfills');
+});

@@ -90,4 +90,3 @@ describe('1인칭 총 애니메이션 (GFX-02)', () => {
     expect(a.update({ ...base, now: 2001, ammo: 17, reloadingUntil: 2000, aiming: true })).toMatchObject({ clip: 'Idle', aimHold: true });
   });
 });
-

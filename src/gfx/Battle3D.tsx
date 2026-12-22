@@ -11,9 +11,9 @@ import { EnemyLayer, type LayerContext } from './EnemyLayer';
 import { GunModel } from './GunViewmodel';
 import { aimWorldCamera } from './modelUtils';
 import { renderTwoPass } from './twoPass';
-import { installTextDecoder } from './textDecoder';
+import { installHermesPolyfills } from './hermesPolyfills';
 
-installTextDecoder();
+installHermesPolyfills();
 
 /**
  * 전투 3D 한 장 (dev/orders/002 GFX-01~03). GL 화면 하나에 두 번 그린다:
