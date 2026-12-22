@@ -17,7 +17,9 @@ export function HudThemePicker() {
   const { theme, setTheme } = useHudTheme();
   return (
     <View style={styles.panel} accessibilityRole="radiogroup" accessibilityLabel="전투 화면">
-      <Text style={styles.title}>전투 화면</Text>
+      <Text style={styles.title} accessibilityRole="header">
+        전투 화면
+      </Text>
       {OPTIONS.map(({ id, description }) => {
         const selected = theme.id === id;
         const sample = HUD_THEMES[id];
@@ -26,7 +28,8 @@ export function HudThemePicker() {
             key={id}
             testID={`hud-theme-${id}`}
             accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
+            // iOS 보이스오버가 "선택됨"으로 읽게 selected도 같이 준다
+            accessibilityState={{ checked: selected, selected }}
             accessibilityLabel={`${sample.label}. ${description}`}
             onPress={() => setTheme(id)}
             style={({ pressed }) => [styles.option, selected && styles.optionSelected, pressed && styles.optionPressed]}
@@ -38,7 +41,8 @@ export function HudThemePicker() {
             </View>
             <View style={styles.texts}>
               <Text style={styles.label}>{sample.label}</Text>
-              <Text style={styles.description}>{description}</Text>
+              {/* 골라진 칸(초록 바탕) 위에서도 4.5:1이 되게 밝은 글자색 */}
+              <Text style={[styles.description, selected && styles.descriptionSelected]}>{description}</Text>
             </View>
           </Pressable>
         );
@@ -57,10 +61,12 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
   radioOn: { borderColor: colors.accent },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
-  preview: { width: 64, height: 36, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  // 야간 작전 판은 카드 바탕과 거의 같은 색이라 테두리로 경계를 보인다
+  preview: { width: 64, height: 36, borderRadius: 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
   previewText: { fontSize: 16, fontWeight: '700', fontFamily: fonts.mono },
   texts: { flex: 1, gap: 2 },
   label: { color: colors.text, fontSize: 15, fontWeight: '700' },
   description: { color: colors.subtext, fontSize: 13 },
+  descriptionSelected: { color: colors.muted },
   hint: { color: colors.subtext, fontSize: 13 },
 });

@@ -30,12 +30,12 @@ beforeEach(async () => {
 
 test('처음엔 기본(실사)이 골라져 있고, 야간 작전을 누르면 바로 바뀌고 폰에 저장된다', async () => {
   await renderPicker();
-  expect(screen.getByTestId('hud-theme-v2').props.accessibilityState).toEqual({ checked: true });
-  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: false });
+  expect(screen.getByTestId('hud-theme-v2').props.accessibilityState).toEqual({ checked: true, selected: true });
+  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: false, selected: false });
 
   await fireEvent.press(screen.getByTestId('hud-theme-nightOps'));
   expect(screen.getByTestId('current').props.children).toBe('nightOps');
-  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: true });
+  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: true, selected: true });
   expect(await AsyncStorage.getItem('laserops.hudTheme')).toBe('nightOps');
 
   await fireEvent.press(screen.getByTestId('hud-theme-v2'));
@@ -47,7 +47,7 @@ test('저장해 둔 야간 작전이 다시 열 때 골라져 있다', async () 
   await AsyncStorage.setItem('laserops.hudTheme', 'nightOps');
   await renderPicker();
   expect(await screen.findByText('nightOps')).toBeTruthy();
-  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: true });
+  expect(screen.getByTestId('hud-theme-nightOps').props.accessibilityState).toEqual({ checked: true, selected: true });
 });
 
 test('읽기 쉬운 이름과 설명이 붙어 있다 (보이스오버)', async () => {
