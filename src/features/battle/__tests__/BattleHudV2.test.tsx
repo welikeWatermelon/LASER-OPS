@@ -31,7 +31,7 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'l', Medium: 'm', Heavy: 'h' },
   NotificationFeedbackType: { Warning: 'w' },
 }));
-jest.mock('@expo-google-fonts/barlow-condensed', () => ({ useFonts: () => [true], BarlowCondensed_600SemiBold: 1, BarlowCondensed_700Bold: 2 }));
+jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: () => [true] }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 const GUN: WeaponStats = { code: 'P17', name: 'P17', damage: 100, rpm: 400, magazineSize: 17, reloadMs: 1600 };
@@ -349,5 +349,31 @@ describe('일시정지: 게임 시간이 멈춘다', () => {
     expect(lastOptions().cancelable).toBe(true);
     await act(async () => lastOptions().onDismiss!());
     expect(battleClock.paused).toBe(false);
+  });
+});
+
+describe('HUD 글꼴', () => {
+  test('한글이 있으면 Noto Sans KR, 숫자·영문만 있으면 Barlow', async () => {
+    const { hasHangul, HudText } = require('../hudV2Parts');
+    const { HUD_THEMES } = require('@/features/ui/hudTheme');
+    expect(hasHangul('장전 중')).toBe(true);
+    expect(hasHangul(['웨이브 ', 2, '/3'])).toBe(true);
+    expect(hasHangul('0:38')).toBe(false);
+    expect(hasHangul(17)).toBe(false);
+    const theme = HUD_THEMES.v2;
+    await render(
+      <>
+        <HudText theme={theme} size={14}>
+          장전 중
+        </HudText>
+        <HudText theme={theme} size={38} weight="semibold">
+          0:38
+        </HudText>
+      </>,
+    );
+    const flat = (t: string) => Object.assign({}, ...[screen.getByText(t).props.style].flat(3).filter(Boolean));
+    expect(flat('장전 중')).toMatchObject({ fontFamily: 'NotoSansKR-HUD-Bold' });
+    expect(flat('장전 중').fontWeight).toBeUndefined();
+    expect(flat('0:38')).toMatchObject({ fontFamily: 'BarlowCondensed_600SemiBold' });
   });
 });

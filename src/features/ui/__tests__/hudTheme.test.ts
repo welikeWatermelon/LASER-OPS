@@ -1,5 +1,5 @@
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
-jest.mock('@expo-google-fonts/barlow-condensed', () => ({ useFonts: () => [true] }));
+jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: () => [true] }));
 
 import { DEFAULT_HUD_THEME, HUD_THEMES, isHudThemeId } from '../hudTheme';
 

@@ -1,4 +1,7 @@
-import { BarlowCondensed_600SemiBold, BarlowCondensed_700Bold, useFonts } from '@expo-google-fonts/barlow-condensed';
+// 쓰는 굵기 두 개만 굵기별 경로로 불러온다 (패키지 첫 파일을 부르면 18개 굵기 1.8MB가 전부 앱에 들어간다)
+import { BarlowCondensed_600SemiBold } from '@expo-google-fonts/barlow-condensed/600SemiBold';
+import { BarlowCondensed_700Bold } from '@expo-google-fonts/barlow-condensed/700Bold';
+import { useFonts } from 'expo-font';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, type TextStyle } from 'react-native';
@@ -48,10 +51,14 @@ export type HudTheme = {
   /** 숫자·영문 글꼴 (불러오기 전에는 시스템 글꼴) */
   /** custom: 굵기별 글꼴 파일(Barlow). 시스템 글꼴이면 fontWeight로 굵기를 준다 */
   numberFont: { semibold: string; bold: string; custom?: boolean };
+  /** 한글이 든 글자 (디자인 명세: Noto Sans KR). HUD에 나오는 글자만 남긴 파일이라 빠진 글자는 기기가 시스템 글꼴로 대신 그린다 */
+  labelFont: { semibold: string; bold: string; custom?: boolean };
 };
 
 /** Barlow Condensed (expo-font로 불러옴, _layout.tsx). 이름은 @expo-google-fonts/barlow-condensed와 같아야 한다 */
 export const BARLOW = { semibold: 'BarlowCondensed_600SemiBold', bold: 'BarlowCondensed_700Bold', custom: true } as const;
+/** Noto Sans KR, 전투 HUD 글자만 남긴 것 (assets/fonts, npm run make:hud-font) */
+export const NOTO_KR_HUD = { semibold: 'NotoSansKR-HUD-SemiBold', bold: 'NotoSansKR-HUD-Bold', custom: true } as const;
 const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) as string;
 
 export const HUD_THEMES: Record<HudThemeId, HudTheme> = {
@@ -74,6 +81,7 @@ export const HUD_THEMES: Record<HudThemeId, HudTheme> = {
     vignette: 'rgba(0, 0, 0, 0.28)',
     hurtEdge: 'rgba(200, 20, 20, 0.55)',
     numberFont: BARLOW,
+    labelFont: NOTO_KR_HUD,
   },
   nightOps: {
     id: 'nightOps',
@@ -94,6 +102,7 @@ export const HUD_THEMES: Record<HudThemeId, HudTheme> = {
     vignette: 'rgba(0, 8, 2, 0.85)',
     hurtEdge: 'rgba(255, 75, 75, 0.45)',
     numberFont: { semibold: MONO, bold: MONO },
+    labelFont: NOTO_KR_HUD,
   },
 };
 
@@ -106,13 +115,21 @@ type HudThemeContextValue = { theme: HudTheme; setTheme: (id: HudThemeId) => voi
 const HudThemeContext = createContext<HudThemeContextValue>({ theme: HUD_THEMES[DEFAULT_HUD_THEME], setTheme: () => {} });
 
 /** 글꼴을 아직 못 불러왔으면 시스템 글꼴 (불러오지 않은 글꼴 이름을 쓰면 경고가 난다) */
-const SYSTEM_NUMBER_FONT = { semibold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string, bold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string };
+const SYSTEM_NUMBER_FONT = {
+  semibold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string,
+  bold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string,
+};
 
 /** 고른 테마를 폰에 기억한다. 고르는 곳은 설정 화면의 "전투 화면" 칸 (src/features/settings/HudThemePicker.tsx) */
 export function HudThemeProvider({ children }: { children: ReactNode }) {
   const [id, setId] = useState<HudThemeId>(DEFAULT_HUD_THEME);
   // 숫자 글꼴: 불러오는 동안·실패해도 화면은 그대로 (시스템 글꼴)
-  const [fontsLoaded] = useFonts({ BarlowCondensed_600SemiBold, BarlowCondensed_700Bold });
+  // 숫자 글꼴과 한글 글꼴을 따로 불러온다: 한쪽이 실패해도 다른 쪽은 쓴다
+  const [numbersLoaded] = useFonts({ BarlowCondensed_600SemiBold, BarlowCondensed_700Bold });
+  const [labelsLoaded] = useFonts({
+    [NOTO_KR_HUD.semibold]: require('../../../assets/fonts/NotoSansKR-HUD-600SemiBold.ttf'),
+    [NOTO_KR_HUD.bold]: require('../../../assets/fonts/NotoSansKR-HUD-700Bold.ttf'),
+  });
   // 저장값을 읽기 전에 사용자가 고르면 그 선택이 이긴다
   const userChosen = useRef(false);
   useEffect(() => {
@@ -133,9 +150,14 @@ export function HudThemeProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo(() => {
     const base = HUD_THEMES[id];
-    const theme = base.numberFont === BARLOW && !fontsLoaded ? { ...base, numberFont: SYSTEM_NUMBER_FONT } : base;
+    // 불러오기 전·실패한 글꼴은 시스템 글꼴 (불러오지 않은 이름을 쓰면 경고가 난다)
+    const theme: HudTheme = {
+      ...base,
+      numberFont: base.numberFont === BARLOW && !numbersLoaded ? SYSTEM_NUMBER_FONT : base.numberFont,
+      labelFont: labelsLoaded ? base.labelFont : SYSTEM_NUMBER_FONT,
+    };
     return { theme, setTheme };
-  }, [id, setTheme, fontsLoaded]);
+  }, [id, setTheme, numbersLoaded, labelsLoaded]);
   return <HudThemeContext.Provider value={value}>{children}</HudThemeContext.Provider>;
 }
 

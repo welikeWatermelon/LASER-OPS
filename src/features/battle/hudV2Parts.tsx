@@ -9,7 +9,14 @@ import type { HudTheme } from '@/features/ui/hudTheme';
  * 크기는 시안 pt 그대로. 색·글꼴은 HudTheme에서만 가져온다.
  */
 
-/** 숫자·영문 글자 (그림자·글꼴·야간 작전 판까지 테마대로) */
+/** 글자 안에 한글이 있는지 (children이 배열·숫자여도) */
+export function hasHangul(children: React.ReactNode): boolean {
+  if (typeof children === 'string') return /[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(children);
+  if (Array.isArray(children)) return children.some(hasHangul);
+  return false;
+}
+
+/** HUD 글자. 한글이 있으면 한글 글꼴, 숫자·영문만이면 숫자 글꼴 (그림자·야간 작전 판까지 테마대로) */
 export function HudText({
   theme,
   size,
@@ -28,6 +35,8 @@ export function HudText({
   accessibilityLabel?: string;
   numberOfLines?: number;
 }) {
+  // 한글이 들어 있으면 한글 글꼴로 (Barlow에는 한글이 없다). 숫자·영문만 있으면 Barlow
+  const font = hasHangul(children) ? theme.labelFont : theme.numberFont;
   return (
     <Text
       {...rest}
@@ -35,9 +44,9 @@ export function HudText({
         {
           color: color ?? theme.text,
           fontSize: size,
-          fontFamily: theme.numberFont[weight],
-          // 글꼴 파일 자체가 굵기를 가지면(Barlow 600·700) fontWeight를 주지 않는다 (Android에서 가짜 굵기·대체 글꼴 방지)
-          ...(theme.numberFont.custom ? null : { fontWeight: weight === 'bold' ? ('700' as const) : ('600' as const) }),
+          fontFamily: font[weight],
+          // 글꼴 파일 자체가 굵기를 가지면(Barlow·Noto 600·700) fontWeight를 주지 않는다 (Android에서 가짜 굵기·대체 글꼴 방지)
+          ...(font.custom ? null : { fontWeight: weight === 'bold' ? ('700' as const) : ('600' as const) }),
           ...theme.textShadow,
         },
         theme.panel ? { backgroundColor: theme.panel, paddingHorizontal: 4 } : null,

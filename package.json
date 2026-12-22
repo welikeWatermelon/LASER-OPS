@@ -59,7 +59,8 @@
     "test": "jest",
     "check:models": "node scripts/check-models.mjs",
     "make:placeholder-models": "node scripts/make-placeholder-models.mjs",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "make:hud-font": "bash scripts/make-hud-font.sh"
   },
   "private": true,
   "jest": {
