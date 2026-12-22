@@ -19,3 +19,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:models
       - run: npm test -- --ci
+      # iPhone(Hermes)에서 멈출 코드가 번들에 들어갔는지 (테스트는 Node라 못 잡는다)
+      - run: npm run check:bundle
