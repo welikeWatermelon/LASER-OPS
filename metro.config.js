@@ -11,6 +11,7 @@ config.resolver.assetExts.push('glb', 'gltf');
 // three 0.18x의 CJS 파일(build/three.cjs)은 첫 줄에서 Node 전용 process.emitWarning을 불러서,
 // @react-three/fiber처럼 require('three')로 부르면 iPhone(Hermes)에서 "undefined is not a function"으로 앱이 멈춘다.
 // 우리 코드의 import도 같은 파일로 가야 three가 한 벌만 들어간다.
+// three는 package.json을 exports에 열어 두지 않아서, require('three')가 가리키는 build 폴더를 기준으로 잡는다
 const THREE_ESM = path.join(path.dirname(require.resolve('three')), 'three.module.js');
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
