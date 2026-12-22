@@ -8,7 +8,7 @@ const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const root = join(__dirname, '..');
-/* global __dirname, require, module */
+/* global __dirname */
 // HUD가 그리는 글자가 나오는 파일. lookSpace.ts는 "조준당함 · 오른쪽"의 방향 글자(앞·왼쪽·오른쪽·뒤)를 만든다
 const HUD_FILES = ['src/features/battle/BattleHudV2.tsx', 'src/features/battle/hudV2Parts.tsx', 'src/game/lookSpace.ts'];
 
