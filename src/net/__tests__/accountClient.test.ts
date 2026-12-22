@@ -1,4 +1,4 @@
-import { checkNickname, createAccountApi } from '../accountClient';
+import { checkNickname, createAccountApi, describeAccountError } from '../accountClient';
 
 describe('닉네임 규칙 (서버 auth.md PATCH /me와 같게)', () => {
   it.each([
@@ -46,3 +46,11 @@ describe('닉네임 예약어 안내', () => {
     if (!r.ok) expect(r.reason.toLowerCase()).toContain(word.toLowerCase());
   });
 });
+
+test('서버 오류 코드마다 다른 안내 (모양 오류와 예약어를 나눔, auth.md)', () => {
+  expect(describeAccountError('BAD_NICKNAME')).toContain('2~12자');
+  expect(describeAccountError('RESERVED_NICKNAME')).toContain('쓸 수 없어요');
+  expect(describeAccountError('RESERVED_NICKNAME')).not.toBe(describeAccountError('BAD_NICKNAME'));
+  expect(describeAccountError('NICKNAME_TAKEN')).toBe('이미 쓰는 닉네임이에요');
+});
+
