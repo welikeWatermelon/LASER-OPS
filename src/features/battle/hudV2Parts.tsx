@@ -9,7 +9,6 @@ import type { HudTheme } from '@/features/ui/hudTheme';
  * 크기는 시안 pt 그대로. 색·글꼴은 HudTheme에서만 가져온다.
  */
 
-/** 숫자·영문 글자 (그림자·글꼴·야간 작전 판까지 테마대로) */
 /** 글자 안에 한글이 있는지 (children이 배열·숫자여도) */
 export function hasHangul(children: React.ReactNode): boolean {
   if (typeof children === 'string') return /[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(children);
@@ -17,6 +16,7 @@ export function hasHangul(children: React.ReactNode): boolean {
   return false;
 }
 
+/** HUD 글자. 한글이 있으면 한글 글꼴, 숫자·영문만이면 숫자 글꼴 (그림자·야간 작전 판까지 테마대로) */
 export function HudText({
   theme,
   size,

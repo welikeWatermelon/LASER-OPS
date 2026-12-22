@@ -124,9 +124,9 @@ const SYSTEM_NUMBER_FONT = {
 export function HudThemeProvider({ children }: { children: ReactNode }) {
   const [id, setId] = useState<HudThemeId>(DEFAULT_HUD_THEME);
   // 숫자 글꼴: 불러오는 동안·실패해도 화면은 그대로 (시스템 글꼴)
-  const [fontsLoaded] = useFonts({
-    BarlowCondensed_600SemiBold,
-    BarlowCondensed_700Bold,
+  // 숫자 글꼴과 한글 글꼴을 따로 불러온다: 한쪽이 실패해도 다른 쪽은 쓴다
+  const [numbersLoaded] = useFonts({ BarlowCondensed_600SemiBold, BarlowCondensed_700Bold });
+  const [labelsLoaded] = useFonts({
     [NOTO_KR_HUD.semibold]: require('../../../assets/fonts/NotoSansKR-HUD-600SemiBold.ttf'),
     [NOTO_KR_HUD.bold]: require('../../../assets/fonts/NotoSansKR-HUD-700Bold.ttf'),
   });
@@ -150,10 +150,14 @@ export function HudThemeProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo(() => {
     const base = HUD_THEMES[id];
-    // 글꼴을 다 불러오기 전에는 시스템 글꼴 (불러오지 않은 이름을 쓰면 경고가 난다)
-    const theme = fontsLoaded ? base : { ...base, numberFont: base.numberFont === BARLOW ? SYSTEM_NUMBER_FONT : base.numberFont, labelFont: SYSTEM_NUMBER_FONT };
+    // 불러오기 전·실패한 글꼴은 시스템 글꼴 (불러오지 않은 이름을 쓰면 경고가 난다)
+    const theme: HudTheme = {
+      ...base,
+      numberFont: base.numberFont === BARLOW && !numbersLoaded ? SYSTEM_NUMBER_FONT : base.numberFont,
+      labelFont: labelsLoaded ? base.labelFont : SYSTEM_NUMBER_FONT,
+    };
     return { theme, setTheme };
-  }, [id, setTheme, fontsLoaded]);
+  }, [id, setTheme, numbersLoaded, labelsLoaded]);
   return <HudThemeContext.Provider value={value}>{children}</HudThemeContext.Provider>;
 }
 
