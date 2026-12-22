@@ -108,7 +108,7 @@ const HudThemeContext = createContext<HudThemeContextValue>({ theme: HUD_THEMES[
 /** 글꼴을 아직 못 불러왔으면 시스템 글꼴 (불러오지 않은 글꼴 이름을 쓰면 경고가 난다) */
 const SYSTEM_NUMBER_FONT = { semibold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string, bold: Platform.select({ ios: 'System', default: 'sans-serif' }) as string };
 
-/** 고른 테마를 폰에 기억한다. 고르는 설정 화면은 다음 디자인 지시에서 (지금은 구조만) */
+/** 고른 테마를 폰에 기억한다. 고르는 곳은 설정 화면의 "전투 화면" 칸 (src/features/settings/HudThemePicker.tsx) */
 export function HudThemeProvider({ children }: { children: ReactNode }) {
   const [id, setId] = useState<HudThemeId>(DEFAULT_HUD_THEME);
   // 숫자 글꼴: 불러오는 동안·실패해도 화면은 그대로 (시스템 글꼴)
