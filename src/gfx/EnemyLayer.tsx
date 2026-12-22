@@ -8,7 +8,7 @@ import type { BattleDirector, BattleEvent } from '@/game/battleDirector';
 import type { EnemyRole } from '@/game/enemyBehavior';
 import type { Vec3 } from '@/game/types';
 
-import { fitOf, type ModelFit, mountModel } from './modelUtils';
+import { fitOf, gameDelta, type ModelFit, mountModel } from './modelUtils';
 import { armorPlatesLeft, clipFor, droneBob, ENEMY_MODEL_FILE, propellerAngle, seedOf, sentryTurretYaw, trackScroll, yawToFace } from './enemyRig';
 import { burstLifeMs, hitBurst, killBurst, type Particle, particleAt } from './wreckFx';
 
@@ -186,6 +186,8 @@ function EnemyModel({
   const outer = useRef<THREE.Group>(mount);
   outer.current = mount;
   const { mixer, play } = useClipPlayer(scene, template.clips);
+  // 게임 시계 기준 프레임 간격 (일시정지하면 클립도 멈춘다)
+  const tick = useMemo(() => gameDelta(ctx.clock), [ctx.clock]);
   const seed = useMemo(() => seedOf(id), [id]);
   const parts = useMemo(() => {
     const plates = [1, 2, 3, 4].map((i) => scene.getObjectByName(`ArmorPlate_${i}`) ?? null);
@@ -203,7 +205,7 @@ function EnemyModel({
   }, [scene]);
   const plateDroppedAt = useRef<(number | null)[]>([null, null, null, null]);
 
-  useFrame((_, delta) =>
+  useFrame(() =>
     ctx.guard(() => {
       const o = outer.current;
       if (!o) return;
@@ -255,7 +257,7 @@ function EnemyModel({
       const clip = clipFor(role, { moving, attacking, hitAt: hitAt.get(id) ?? null, diedAt: null, now });
       if (clip && mixer) {
         play(clip.clip === 'Hit' ? `Hit:${hitAt.get(id)}` : clip.clip, clip.clip, clip.loop, clip.timeScale);
-        mixer.update(delta);
+        mixer.update(tick());
       }
     }),
   );
@@ -290,9 +292,11 @@ function WreckModel({ wreck, template, ctx }: { wreck: Wreck; template: Template
   const outer = useRef<THREE.Group>(mount);
   outer.current = mount;
   const { mixer, play } = useClipPlayer(scene, template.clips);
+  // 게임 시계 기준 프레임 간격 (일시정지하면 클립도 멈춘다)
+  const tick = useMemo(() => gameDelta(ctx.clock), [ctx.clock]);
   const seed = useMemo(() => seedOf(wreck.id), [wreck.id]);
 
-  useFrame((_, delta) =>
+  useFrame(() =>
     ctx.guard(() => {
       const o = outer.current;
       if (!o) return;
@@ -303,7 +307,7 @@ function WreckModel({ wreck, template, ctx }: { wreck: Wreck; template: Template
       const clip = clipFor(wreck.role, { moving: false, attacking: false, hitAt: null, diedAt: wreck.at, now: ctx.clock() });
       if (clip && mixer) {
         play('Death', clip.clip, clip.loop, clip.timeScale);
-        mixer.update(delta);
+        mixer.update(tick());
       } else if (wreck.role === 'DRONE') {
         // 추락: 떨어지며 돈다 (최대 0.9m)
         o.position.z = z - Math.min(0.9, 0.5 * 9.8 * t * t);

@@ -14,6 +14,7 @@ import { useSession } from '@/features/session/SessionProvider';
 import { storyQueue } from '@/features/story/storyServices';
 import { Brackets, RecBadge } from '@/features/ui/Hud';
 import { colors, common, fonts } from '@/features/ui/theme';
+import { BattleClock } from '@/game/battleClock';
 import { BattleDirector } from '@/game/battleDirector';
 import { type GameConfig, stageEnemyNames } from '@/game/gameConfig';
 import { GameCore } from '@/game/gameCore';
@@ -31,10 +32,10 @@ import { type SubmitOutcome, submitThroughQueue } from './submitResult';
 import { useLook } from './useLook';
 
 /**
- * 전투 시계 (ms). 판 도중 기기 시간이 바뀌어도(NTP 보정 등) 거꾸로 가지 않게 단조 시계를 쓴다.
- * 시각 자체가 아니라 판 안의 간격만 쓰므로 기준점은 상관없다
+ * 바탕 시계 (ms). 판 도중 기기 시간이 바뀌어도(NTP 보정 등) 거꾸로 가지 않게 단조 시계를 쓴다.
+ * 시각 자체가 아니라 판 안의 간격만 쓰므로 기준점은 상관없다. 판마다 이걸 바탕으로 멈출 수 있는 BattleClock을 만든다
  */
-const gameClock = () => performance.now();
+const monotonic = () => performance.now();
 
 export type BattleMode = { kind: 'story'; stageCode: string } | { kind: 'ranking' };
 
@@ -115,11 +116,14 @@ type Game = {
   director: BattleDirector;
   run: StoryRun | TimeAttackRun;
   startedAt: number;
+  /** 이 판의 시계. 일시정지하면 멈춘다 */
+  clock: BattleClock;
 };
 
 function createGame(config: GameConfig, stage: StageDef | undefined, originHeading: number): Game {
   const weapon = config.weapons[0];
-  const now = gameClock();
+  const clock = new BattleClock(monotonic);
+  const now = clock.now();
   const core = new GameCore(weapon, randomUUID);
   const authority = new LocalHitAuthority(
     (id) => core.getState().targets.find((t) => t.id === id),
@@ -141,9 +145,9 @@ function createGame(config: GameConfig, stage: StageDef | undefined, originHeadi
           },
     originHeading,
     newId: randomUUID,
-    now: gameClock,
+    now: clock.now,
   });
-  return { core, director, run, startedAt: now };
+  return { core, director, run, startedAt: now, clock };
 }
 
 function BattleSession({
@@ -172,7 +176,8 @@ function BattleSession({
 
   const finish = useCallback(
     (game: Game) => {
-      const now = gameClock();
+      // 게임 시간 (일시정지한 동안은 빠진다)
+      const now = game.clock.now();
       const { run } = game;
       const summary: BattleSummary =
         run instanceof StoryRun
@@ -275,7 +280,8 @@ function BattleSession({
     );
   }
 
-  return <BattleHudV2 game={phase.game} stage={stage} forward={forward} dragHandlers={dragHandlers} onEnd={finish} clock={gameClock} />;
+  const game = phase.game;
+  return <BattleHudV2 game={game} stage={stage} forward={forward} dragHandlers={dragHandlers} onEnd={() => finish(game)} clock={game.clock.now} pauser={game.clock} />;
 }
 
 /** 카메라 화면 위 막: v2는 가장자리만 살짝 어둡게, 야간 작전은 초록 막 + 짙은 가장자리 */

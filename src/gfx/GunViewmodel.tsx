@@ -7,7 +7,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GameCore } from '@/game/gameCore';
 
 import { GUN_CLIPS, type GunAnimCommand, GunAnimator, type GunClip } from './gunAnimator';
-import { aimOffsetOf } from './modelUtils';
+import { aimOffsetOf, gameDelta } from './modelUtils';
 
 /**
  * 1인칭 총 3D 뷰모델 (dev/orders/002 GFX-01·02). Canvas·실패 처리는 Battle3D.tsx가 맡고, 여기는 총 장면만 그린다.
@@ -67,11 +67,14 @@ export function GunModel({ core, clock, aiming, onFail }: Props) {
     [mixer],
   );
 
-  useFrame((_, delta) => {
+  // 게임 시계 기준 프레임 간격 (일시정지하면 0 → 총 애니메이션도 멈춘다)
+  const tick = useMemo(() => gameDelta(clock), [clock]);
+
+  useFrame(() => {
     // useFrame 안의 에러는 에러 경계가 못 잡는다. 한 번 나면 2D로 바꾸고 더 그리지 않는다
     if (failed.current) return;
     try {
-      frame(delta);
+      frame(tick());
     } catch (e) {
       failed.current = true;
       onFail(e);
