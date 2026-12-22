@@ -27,7 +27,8 @@ export function loadSafely<T>(load: () => T | undefined, isUsable: (mod: T) => b
   if (failure || mod === undefined || mod === null || !isUsable(mod)) {
     // 어느 파일·함수에서 났는지 보이게 호출 경로를 같이 남긴다 (Metro 터미널에 그대로 찍힌다)
     const stack = failure instanceof Error && failure.stack ? `\n${failure.stack.split('\n').slice(0, 15).join('\n')}` : '';
-    console.warn(`[gfx] 3D를 불러오지 못해 2D로 그려요: ${String(failure)}${stack}`);
+    // 모듈은 불러왔는데 다른 곳에서 보고된 에러인지도 구분하게 (loaded=true면 불러오기 자체는 끝남)
+    console.warn(`[gfx] 3D를 불러오지 못해 2D로 그려요 (loaded=${mod != null}): ${String(failure)}${stack}`);
     return null;
   }
   return mod;
