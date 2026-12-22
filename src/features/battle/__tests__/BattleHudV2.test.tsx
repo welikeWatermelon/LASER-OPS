@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert, AppState, type AppStateStatus } from 'react-native';
 
 import { HudThemeProvider } from '@/features/ui/hudTheme';
 import { BattleDirector } from '@/game/battleDirector';
@@ -6,6 +7,7 @@ import { GameCore } from '@/game/gameCore';
 import { LocalHitAuthority } from '@/game/hitAuthority';
 import { StoryRun, WAVE_INTRO_MS } from '@/game/storyRun';
 import type { StageDef } from '@/game/storyStages';
+import { BattleClock } from '@/game/battleClock';
 import { COUNTDOWN_MS, TimeAttackRun } from '@/game/timeAttack';
 import type { EnemyStats, Vec3, WeaponStats } from '@/game/types';
 
@@ -47,7 +49,7 @@ const STAGE: StageDef = {
 let clock = 0;
 const now = () => clock;
 
-function makeGame(kind: 'ranking' | 'story'): BattleGame {
+function makeGame(kind: 'ranking' | 'story', gameNow: () => number = now): BattleGame {
   let ids = 0;
   const core = new GameCore(GUN, () => `s${++ids}`);
   const authority = new LocalHitAuthority(
@@ -62,7 +64,7 @@ function makeGame(kind: 'ranking' | 'story'): BattleGame {
     originHeading: 0,
     random: () => 0.5,
     newId: () => `e${++ids}`,
-    now,
+    now: gameNow,
   });
   return { core, director, run, startedAt: 0 };
 }
@@ -255,4 +257,97 @@ test('3D를 못 그리면 2D 총으로', async () => {
   await renderHud(game);
   await step(16);
   expect(screen.getByTestId('gun-2d')).toBeTruthy();
+});
+
+describe('일시정지: 게임 시간이 멈춘다', () => {
+  type Button = { text: string; onPress?: () => void };
+  let alertSpy: jest.SpyInstance;
+  let appStateSpy: jest.SpyInstance;
+  let appStateListener: ((s: AppStateStatus) => void) | undefined;
+  beforeEach(() => {
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    appStateListener = undefined;
+    appStateSpy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, l) => {
+      appStateListener = l as (s: AppStateStatus) => void;
+      return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
+    });
+  });
+  // 중간 단언이 실패해도 다음 테스트로 새지 않게
+  afterEach(() => {
+    alertSpy.mockRestore();
+    appStateSpy.mockRestore();
+  });
+  const lastButtons = () => alertSpy.mock.calls.at(-1)![2] as Button[];
+  const lastOptions = () => alertSpy.mock.calls.at(-1)![3] as { cancelable?: boolean; onDismiss?: () => void };
+
+  async function renderPausable() {
+    const battleClock = new BattleClock(now);
+    const game = makeGame('ranking', battleClock.now);
+    clock = COUNTDOWN_MS;
+    forward.current = [0, -1, 0];
+    await render(
+      <HudThemeProvider>
+        <BattleHudV2 game={game} forward={forward} dragHandlers={{}} onEnd={() => {}} clock={battleClock.now} pauser={battleClock} stage={undefined} />
+      </HudThemeProvider>,
+    );
+    await step(40);
+    return { battleClock, game };
+  }
+
+  test('메뉴가 열려 있는 동안 남은 시간·적이 멈추고, 계속하기를 누르면 이어진다', async () => {
+    const { battleClock, game } = await renderPausable();
+    await step(5_000);
+    expect(screen.getByText('0:55')).toBeTruthy();
+    const enemy = game.director.visibleEnemies[0];
+    const before = enemy.distance;
+
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    expect(battleClock.paused).toBe(true);
+    expect(alertSpy.mock.calls.at(-1)![1]).toContain('시간이 멈췄어요');
+    await step(20_000);
+    expect(screen.getByText('0:55')).toBeTruthy();
+    expect(enemy.distance).toBe(before);
+
+    await act(async () => lastButtons().find((b) => b.text === '계속하기')!.onPress!());
+    expect(battleClock.paused).toBe(false);
+    await step(1_000);
+    expect(screen.getByText('0:54')).toBeTruthy();
+    expect(enemy.distance).toBeLessThan(before);
+  });
+
+  test('그만두기를 누르면 판이 끝나고 시계도 풀린다', async () => {
+    const { battleClock, game } = await renderPausable();
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    await act(async () => lastButtons().find((b) => b.text === '그만두기')!.onPress!());
+    expect(battleClock.paused).toBe(false);
+    expect((game.run as TimeAttackRun).abandoned).toBe(true);
+  });
+
+  test.each(['background', 'inactive'] as const)('앱이 %s가 되면 멈추고, 돌아오면 일시정지 메뉴가 뜬다', async (away) => {
+    const { battleClock } = await renderPausable();
+    const listener = appStateListener;
+    // iOS 제어 센터·앱 전환기·전화 수신 화면은 inactive만 온다
+    await act(async () => listener!(away));
+    expect(battleClock.paused).toBe(true);
+    await step(30_000);
+    expect(screen.getByText('1:00')).toBeTruthy();
+    await act(async () => listener!('active'));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(battleClock.paused).toBe(true);
+    await act(async () => lastButtons().find((b) => b.text === '계속하기')!.onPress!());
+    expect(battleClock.paused).toBe(false);
+  });
+
+  test('Android 뒤로 가기로 메뉴를 닫아도 이어지고, 메뉴는 두 번 열리지 않는다', async () => {
+    const { battleClock } = await renderPausable();
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    await fireEvent.press(screen.getByLabelText('일시정지 메뉴'));
+    // 메뉴가 열린 동안 앱이 가려졌다 돌아와도 새 메뉴를 띄우지 않는다
+    await act(async () => appStateListener!('inactive'));
+    await act(async () => appStateListener!('active'));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(lastOptions().cancelable).toBe(true);
+    await act(async () => lastOptions().onDismiss!());
+    expect(battleClock.paused).toBe(false);
+  });
 });

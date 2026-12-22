@@ -18,6 +18,7 @@ describe('게임 설정 모양 검사', () => {
 
   test('앱 기본값은 계약 모양을 지키고 version 0이다', () => {
     expect(DEFAULT_GAME_CONFIG.version).toBe(0);
+    // 앱 기본값(v0)은 서버 v1과 같게 둔다 (ranking.md: 서버가 v0 기록을 v1로 검사한다). 서버에 붙으면 v4(P17)를 받는다
     expect(DEFAULT_GAME_CONFIG.weapons[0]).toEqual(weapon);
     expect(DEFAULT_GAME_CONFIG.enemies[0]).toEqual(enemy);
   });

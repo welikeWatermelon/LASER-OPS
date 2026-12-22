@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Alert, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type HudTheme, useHudTheme } from '@/features/ui/hudTheme';
@@ -70,6 +70,7 @@ export function BattleHudV2({
   dragHandlers,
   onEnd,
   clock,
+  pauser,
 }: {
   game: BattleGame;
   stage: StageDef | undefined;
@@ -77,6 +78,8 @@ export function BattleHudV2({
   dragHandlers: object;
   onEnd: (game: BattleGame) => void;
   clock: () => number;
+  /** 일시정지 메뉴가 열려 있는 동안(앱이 뒤로 가 있는 동안 포함) 게임 시간을 멈춘다 (2026-12-22 결정). clock과 같은 시계 */
+  pauser?: { pause(): void; resume(): void };
 }) {
   const { theme } = useHudTheme();
   const { width, height } = useWindowDimensions();
@@ -268,12 +271,55 @@ export function BattleHudV2({
     }
   }, [story, waveIntro, waveNo, current.status]);
 
+  // 일시정지: 메뉴가 열려 있는 동안 게임 시간이 멈춘다 (적·공격·장전·남은 시간·처치 시각 모두)
+  const menuOpen = useRef(false);
   const openMenu = () => {
-    Alert.alert('일시정지', story ? '그만두면 이번 판은 실패로 기록돼요.' : '그만두면 이번 판은 랭킹에 기록되지 않아요.', [
-      { text: '계속하기', style: 'cancel' },
-      { text: '그만두기', style: 'destructive', onPress: () => run.quit(clock()) },
-    ]);
+    if (menuOpen.current || ended.current) return;
+    menuOpen.current = true;
+    firing.current = false;
+    pauser?.pause();
+    const close = () => {
+      menuOpen.current = false;
+      pauser?.resume();
+    };
+    Alert.alert(
+      '일시정지',
+      story ? '시간이 멈췄어요. 그만두면 이번 판은 실패로 기록돼요.' : '시간이 멈췄어요. 그만두면 이번 판은 랭킹에 기록되지 않아요.',
+      [
+        { text: '계속하기', style: 'cancel', onPress: close },
+        {
+          text: '그만두기',
+          style: 'destructive',
+          onPress: () => {
+            run.quit(clock());
+            close();
+          },
+        },
+      ],
+      // Android 뒤로 가기로 닫아도 계속하기와 같다
+      { cancelable: true, onDismiss: close },
+    );
   };
+  const openMenuRef = useRef(openMenu);
+  openMenuRef.current = openMenu;
+
+  // 앱이 뒤로 가거나 가려지면(홈 버튼·제어 센터·전화 수신 화면) 멈추고, 돌아오면 일시정지 메뉴를 띄운다
+  useEffect(() => {
+    if (!pauser) return;
+    let away = false;
+    const sub = AppState.addEventListener('change', (state) => {
+      // iOS는 제어 센터·알림 센터·앱 전환기·전화 수신 화면에서 'inactive'만 오고 돌아올 수 있어서 그때도 멈춘다
+      if (state !== 'active' && !menuOpen.current && !ended.current) {
+        away = true;
+        pauser.pause();
+      } else if (state === 'active' && away) {
+        away = false;
+        // 메뉴가 열리면서 다시 pause를 부르므로, 메뉴를 닫을 때 한 번에 풀린다
+        openMenuRef.current();
+      }
+    });
+    return () => sub.remove();
+  }, [pauser]);
 
   const remainingMs = timeAttack ? timeAttack.remainingMs(now) : 0;
   const remainingText = timeAttack ? `${Math.floor(Math.ceil(remainingMs / 1000) / 60)}:${String(Math.ceil(remainingMs / 1000) % 60).padStart(2, '0')}` : '';
