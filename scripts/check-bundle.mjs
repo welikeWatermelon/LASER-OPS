@@ -16,7 +16,8 @@ function check(dev) {
     const dir = join(out, '_expo/static/js/ios');
     const file = readdirSync(dir).find((f) => f.endsWith('.js'));
     if (!file) throw new Error('번들 파일을 찾지 못했어요');
-    return { problems: problemsIn(readFileSync(join(dir, file), 'utf8')), mode: dev ? '개발' : '배포' };
+    const bundle = readFileSync(join(dir, file), 'utf8');
+    return { problems: [...problemsIn(bundle), ...(dev ? gfxChainProblems(bundle) : [])], mode: dev ? '개발' : '배포' };
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -40,6 +41,36 @@ function problemsIn(bundle) {
     }
   }
   return problems;
+}
+
+/**
+ * 개발 번들에서 3D(src/gfx/Battle3D.tsx)를 처음 부를 때 새로 불러오는 모듈 중 react-native-reanimated·worklets가 있으면 문제.
+ * expo-gl이 reanimated를 부르면 worklets 초기화가 같이 돌아 iPhone(Expo Go)에서 3D가 실패했다 (metro.config.js 참고)
+ */
+function gfxChainProblems(bundle) {
+  // Metro 개발 번들 모듈 끝: }, 모듈번호, [의존 모듈 번호], "경로");
+  const mods = new Map();
+  for (const m of bundle.matchAll(/\},\s*(\d+),\s*\[([^\]]*)\],\s*"([^"]+)"\);\n/g)) {
+    mods.set(Number(m[1]), { deps: m[2].trim() ? m[2].split(',').map(Number) : [], name: m[3] });
+  }
+  const battle = [...mods].find(([, m]) => m.name.endsWith('src/gfx/Battle3D.tsx'));
+  if (!battle) return ['개발 번들에서 src/gfx/Battle3D.tsx 모듈을 찾지 못했어요 (검사 방법을 고쳐야 해요)'];
+  const entries = [...bundle.matchAll(/__r\((\d+)\)/g)].map((m) => Number(m[1]));
+  const reach = (roots, block) => {
+    const seen = new Set();
+    const stack = [...roots];
+    while (stack.length) {
+      const id = stack.pop();
+      if (seen.has(id) || id === block || !mods.has(id)) continue;
+      seen.add(id);
+      stack.push(...mods.get(id).deps);
+    }
+    return seen;
+  };
+  const base = reach(entries, battle[0]);
+  const added = [...reach([battle[0]], -1)].filter((id) => !base.has(id)).map((id) => mods.get(id).name);
+  const bad = added.filter((n) => /react-native-(reanimated|worklets)/.test(n));
+  return bad.length ? [`3D를 불러올 때 reanimated·worklets가 같이 불러와져요 (${bad.length}개, 예: ${bad[0]}). metro.config.js의 expo-gl 연결을 확인하세요`] : [];
 }
 
 let failed = false;
