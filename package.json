@@ -60,7 +60,8 @@
     "check:models": "node scripts/check-models.mjs",
     "make:placeholder-models": "node scripts/make-placeholder-models.mjs",
     "lint": "expo lint",
-    "make:hud-font": "bash scripts/make-hud-font.sh"
+    "make:hud-font": "bash scripts/make-hud-font.sh",
+    "check:bundle": "node scripts/check-bundle.mjs"
   },
   "private": true,
   "jest": {
